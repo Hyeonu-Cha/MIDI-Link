@@ -438,10 +438,8 @@ fn string_to_key(key_str: &str) -> Option<Key> {
         "numlock" => Some(Key::Numlock),
         #[cfg(not(target_os = "macos"))]
         "pause" => Some(Key::Pause),
-        #[cfg(target_os = "windows")]
-        "printscreen" => Some(Key::Snapshot),
-        #[cfg(target_os = "linux")]
-        "printscreen" => Some(Key::Print),
+        #[cfg(not(target_os = "macos"))]
+        "printscreen" => Some(Key::PrintScr),
         #[cfg(target_os = "windows")]
         "scrolllock" => Some(Key::Scroll),
         #[cfg(target_os = "linux")]
