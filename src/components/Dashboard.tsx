@@ -121,8 +121,7 @@ const Dashboard: FC = () => {
   const handleDeleteMapping = async (mappingId: string) => {
     try {
       await profileApi.deleteMapping(mappingId);
-      const active = await profileApi.getActiveProfile();
-      setActiveProfile(active);
+      await refreshProfiles();
     } catch (error) {
       console.error('Failed to delete mapping:', error);
       addToast('Failed to delete mapping.', 'error');

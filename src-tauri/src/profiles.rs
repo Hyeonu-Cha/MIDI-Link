@@ -175,17 +175,18 @@ impl ProfileManager {
     }
 
     pub fn delete_profile(&mut self, profile_id: &str) -> Result<(), Box<dyn std::error::Error>> {
-        if let Some(active_id) = &self.active_profile_id {
-            if active_id == profile_id {
-                self.active_profile_id = None;
-            }
-        }
-
-        self.profiles.remove(profile_id);
-        
         let profile_path = self.get_profile_path(profile_id);
         if profile_path.exists() {
             fs::remove_file(profile_path)?;
+        }
+        self.profiles.remove(profile_id);
+
+        if self.active_profile_id.as_deref() == Some(profile_id) {
+            // Same fallback as at startup: the oldest remaining profile
+            self.active_profile_id = None;
+            if let Some(next_id) = self.list_profiles().first().map(|p| p.id.clone()) {
+                self.set_active_profile(&next_id)?;
+            }
         }
 
         Ok(())
@@ -619,8 +620,9 @@ mod tests {
 
         assert_eq!(dir.open().get_active_profile().unwrap().id, second_id);
 
-        // Deleting it falls back to a remaining profile on the next start
+        // Deleting it falls back to a remaining profile, now and on the next start
         manager.delete_profile(&second_id).unwrap();
+        assert_eq!(manager.get_active_profile().unwrap().name, "Default");
         assert_eq!(dir.open().get_active_profile().unwrap().name, "Default");
     }
 

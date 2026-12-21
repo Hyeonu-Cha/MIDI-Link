@@ -70,7 +70,9 @@ function tauriMock() {
     },
     delete_profile: (a) => {
       delete store.profiles[a.profileId as string];
-      if (store.activeProfileId === a.profileId) store.activeProfileId = null;
+      if (store.activeProfileId === a.profileId) {
+        store.activeProfileId = Object.keys(store.profiles)[0] ?? null;
+      }
       return null;
     },
     add_mapping_to_profile: (a) => {
@@ -725,6 +727,19 @@ test.describe('9 – DOM contracts', () => {
   test('9.5 – modifier-checkboxes group exists when KeyboardShortcut is active', async ({ page }) => {
     await page.locator(tid('action-type-select')).selectOption('KeyboardShortcut');
     await expect(page.locator(tid('modifier-checkboxes')).first()).toBeVisible();
+  });
+
+  test('9.7 – Capture focuses the input, takes Space, and can be cancelled', async ({ page }) => {
+    const capture = page.getByTitle('Press a key to capture it');
+    await capture.click();
+    await page.keyboard.press('Space');
+    await expect(page.getByRole('button', { name: 'Remove key space' })).toBeVisible();
+    await expect(capture).toHaveAttribute('aria-pressed', 'false');
+
+    await capture.click();
+    await expect(capture).toHaveAttribute('aria-pressed', 'true');
+    await capture.click();
+    await expect(capture).toHaveAttribute('aria-pressed', 'false');
   });
 
   test('9.6 – form-row uses grid layout', async ({ page }) => {

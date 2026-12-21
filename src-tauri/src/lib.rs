@@ -3,28 +3,29 @@ mod actions;
 mod profiles;
 mod app_detector;
 
-use std::sync::{Arc, Mutex};
+use std::collections::HashMap;
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread::JoinHandle;
 use tauri::{Manager, State, Emitter};
 use midi::{MidiEvent, MidiHandler, MidiMessageType, TriggerDetector};
 use actions::{ActionEngine, ActionMapping, Action};
 use profiles::{ProfileManager, Profile, SmartSwitchRule};
 use app_detector::ActiveApp;
-use log::error;
+use log::{error, info};
 
 type MidiHandlerState = Arc<Mutex<Option<MidiHandler>>>;
 type ActionEngineState = Arc<ActionEngine>;
 type ProfileManagerState = Arc<Mutex<Option<ProfileManager>>>;
 
-/// Finds the action the active profile maps to this MIDI event, if any.
-fn action_for_event(
+/// Finds what the active profile maps to this MIDI event, if anything.
+fn mapping_for_event(
     detector: &mut TriggerDetector,
     profile_manager: &Mutex<Option<ProfileManager>>,
     event: &MidiEvent,
-) -> Option<Action> {
+) -> Option<ActionMapping> {
     let key = detector.detect(event)?;
     let guard = profile_manager.lock().ok()?;
-    let mapping = guard.as_ref()?.get_active_profile()?.get_mapping(&key)?;
-    Some(mapping.action.clone())
+    guard.as_ref()?.get_active_profile()?.get_mapping(&key).cloned()
 }
 
 /// Runs an action triggered by MIDI and reports failures to the frontend.
@@ -35,17 +36,55 @@ fn run_action(app_handle: &tauri::AppHandle, action: &Action) {
     }
 }
 
+/// Runs actions off the MIDI thread, so no action can delay incoming MIDI events.
+struct Dispatcher {
+    run: Arc<dyn Fn(&Action) + Send + Sync>,
+    /// One worker runs quick actions, in the order they were triggered.
+    quick: mpsc::Sender<Action>,
+    /// Macros and scripts get a thread each, keyed by mapping id.
+    slow: HashMap<String, JoinHandle<()>>,
+}
+
+impl Dispatcher {
+    fn new(run: impl Fn(&Action) + Send + Sync + 'static) -> Self {
+        let run: Arc<dyn Fn(&Action) + Send + Sync> = Arc::new(run);
+        let (quick, actions) = mpsc::channel::<Action>();
+        let worker_run = run.clone();
+        // Ends when the dispatcher, which owns the sender, is dropped
+        std::thread::spawn(move || actions.iter().for_each(|action| worker_run(&action)));
+        Dispatcher { run, quick, slow: HashMap::new() }
+    }
+
+    /// A macro or script that is still running is not started again, so mashing a pad
+    /// cannot pile up processes.
+    fn dispatch(&mut self, mapping: ActionMapping) {
+        let ActionMapping { id, action, .. } = mapping;
+        if !action.is_slow() {
+            let _ = self.quick.send(action);
+            return;
+        }
+        if self.slow.get(&id).is_some_and(|thread| !thread.is_finished()) {
+            info!("Ignoring trigger: mapping {} is still running", id);
+            return;
+        }
+        let run = self.run.clone();
+        self.slow.insert(id, std::thread::spawn(move || run(&action)));
+    }
+}
+
 /// Spawns a thread that sends MIDI events to the frontend and runs the mapped actions.
 /// It ends when the MidiHandler, which owns the sending side, is dropped.
 fn spawn_midi_event_loop(
     app_handle: tauri::AppHandle,
-    event_receiver: Arc<Mutex<Option<std::sync::mpsc::Receiver<MidiEvent>>>>,
+    event_receiver: Arc<Mutex<Option<mpsc::Receiver<MidiEvent>>>>,
 ) {
     std::thread::spawn(move || {
         let Some(receiver) = event_receiver.lock().ok().and_then(|mut guard| guard.take()) else {
             return;
         };
         let mut detector = TriggerDetector::default();
+        let action_handle = app_handle.clone();
+        let mut dispatcher = Dispatcher::new(move |action| run_action(&action_handle, action));
         while let Ok(event) = receiver.recv() {
             // MIDI clock and active sensing arrive constantly and would flood the monitor
             if matches!(event.message_type, MidiMessageType::Unknown) {
@@ -55,16 +94,8 @@ fn spawn_midi_event_loop(
                 error!("Failed to emit MIDI event: {}", e);
             }
             let profile_manager = app_handle.state::<ProfileManagerState>();
-            let Some(action) = action_for_event(&mut detector, &profile_manager, &event) else {
-                continue;
-            };
-            if action.is_slow() {
-                // ponytail: one thread per trigger, so repeated presses overlap. Add a
-                // per-mapping "already running" guard if that becomes a problem.
-                let app_handle = app_handle.clone();
-                std::thread::spawn(move || run_action(&app_handle, &action));
-            } else {
-                run_action(&app_handle, &action);
+            if let Some(mapping) = mapping_for_event(&mut detector, &profile_manager, &event) {
+                dispatcher.dispatch(mapping);
             }
         }
     });
@@ -475,7 +506,8 @@ mod tests {
         let manager = Mutex::new(Some(manager));
         let mut detector = TriggerDetector::default();
         let mut action_for = |bytes: &[u8]| {
-            action_for_event(&mut detector, &manager, &parse_midi_message("dev", 0, bytes).unwrap())
+            mapping_for_event(&mut detector, &manager, &parse_midi_message("dev", 0, bytes).unwrap())
+                .map(|mapping| mapping.action)
         };
 
         // Same number, different message type: the CC must not run the note's action
@@ -488,6 +520,36 @@ mod tests {
         let fired = std::fs::read_to_string(&output);
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(fired.unwrap().trim(), "fired");
+    }
+
+    #[test]
+    fn running_macro_is_not_restarted_and_does_not_block_quick_actions() {
+        let (started, starts) = mpsc::channel();
+        let (release, gate) = mpsc::channel::<()>();
+        let (started, gate) = (Mutex::new(started), Mutex::new(gate));
+        let mut dispatcher = Dispatcher::new(move |action| {
+            started.lock().unwrap().send(action.is_slow()).unwrap();
+            if action.is_slow() {
+                gate.lock().unwrap().recv().unwrap();
+            }
+        });
+        let slow = || mapping(TriggerType::Note, Action::MultiStepMacro { steps: vec![] });
+        let quick = || mapping(TriggerType::ControlChange, Action::TypeText { text: String::new() });
+        let next = || starts.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+
+        dispatcher.dispatch(slow());
+        assert!(next());
+        dispatcher.dispatch(slow()); // ignored: still running
+        dispatcher.dispatch(quick()); // runs even though the macro is blocked
+        assert!(!next());
+
+        release.send(()).unwrap();
+        while !dispatcher.slow["Note"].is_finished() {
+            std::thread::yield_now();
+        }
+        dispatcher.dispatch(slow()); // finished, so it may run again
+        assert!(next());
+        release.send(()).unwrap();
     }
 
     #[test]
