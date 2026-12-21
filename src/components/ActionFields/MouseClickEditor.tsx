@@ -5,30 +5,17 @@ interface MouseClickEditorProps {
   mouseButton: string;
   mouseX: number;
   mouseY: number;
-  isSelectingPoint: boolean;
-  errors: Record<string, string>;
   onMouseButtonChange: (button: string) => void;
   onPositionChange: (x: number, y: number) => void;
-  onStartSelection: () => void;
-  onErrorClear: (field: string) => void;
 }
 
 const MouseClickEditor: React.FC<MouseClickEditorProps> = ({
   mouseButton,
   mouseX,
   mouseY,
-  isSelectingPoint,
-  errors,
   onMouseButtonChange,
   onPositionChange,
-  onStartSelection,
-  onErrorClear,
 }) => {
-  const handlePositionChange = (x: number, y: number) => {
-    onPositionChange(x, y);
-    if (errors.mousePosition) onErrorClear('mousePosition');
-  };
-
   return (
     <div className="space-y-4">
       <div className="space-y-2">
@@ -49,10 +36,7 @@ const MouseClickEditor: React.FC<MouseClickEditorProps> = ({
       <PointSelector
         mouseX={mouseX}
         mouseY={mouseY}
-        isSelecting={isSelectingPoint}
-        onStartSelection={onStartSelection}
-        onPositionChange={handlePositionChange}
-        errors={errors}
+        onPositionChange={onPositionChange}
       />
     </div>
   );

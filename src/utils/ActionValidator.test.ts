@@ -67,7 +67,13 @@ describe('ActionValidator', () => {
     it('requires http/https prefix', () => {
       const v = new ActionValidator();
       const errors = v.validate('OpenUrl', { mappingName: 'test', url: 'example.com' }, false, []);
-      expect(errors.url).toBe('URL must start with http:// or https://');
+      expect(errors.url).toBe('URL must start with http://, https:// or mailto:');
+    });
+
+    it('accepts mailto links', () => {
+      const v = new ActionValidator();
+      const errors = v.validate('OpenUrl', { mappingName: 'test', url: 'mailto:a@example.com' }, false, []);
+      expect(errors.url).toBeUndefined();
     });
 
     it('accepts valid http URL', () => {
@@ -88,32 +94,6 @@ describe('ActionValidator', () => {
       const v = new ActionValidator();
       const errors = v.validate('TypeText', { mappingName: 'test', text: 'Hello' }, false, []);
       expect(errors.text).toBeUndefined();
-    });
-  });
-
-  describe('MouseClick', () => {
-    it('rejects negative X coordinate', () => {
-      const v = new ActionValidator();
-      const errors = v.validate('MouseClick', { mappingName: 'test', mouseX: -1, mouseY: 100 }, false, []);
-      expect(errors.mousePosition).toBe('Mouse coordinates must be positive');
-    });
-
-    it('rejects negative Y coordinate', () => {
-      const v = new ActionValidator();
-      const errors = v.validate('MouseClick', { mappingName: 'test', mouseX: 100, mouseY: -5 }, false, []);
-      expect(errors.mousePosition).toBe('Mouse coordinates must be positive');
-    });
-
-    it('accepts valid coordinates', () => {
-      const v = new ActionValidator();
-      const errors = v.validate('MouseClick', { mappingName: 'test', mouseX: 100, mouseY: 200 }, false, []);
-      expect(errors.mousePosition).toBeUndefined();
-    });
-
-    it('accepts zero coordinates', () => {
-      const v = new ActionValidator();
-      const errors = v.validate('MouseClick', { mappingName: 'test', mouseX: 0, mouseY: 0 }, false, []);
-      expect(errors.mousePosition).toBeUndefined();
     });
   });
 
@@ -171,13 +151,6 @@ describe('ActionValidator', () => {
       const steps = [{ action: { KeyboardShortcut: { keys: [], modifiers: [] } }, delay_ms: 0 }];
       const errors = v.validate('KeyboardShortcut', { mappingName: 'test', keys: ['a'], modifiers: [] }, true, steps);
       expect(errors.step0_keys).toContain('At least one key or modifier');
-    });
-
-    it('validates MouseClick step', () => {
-      const v = new ActionValidator();
-      const steps = [{ action: { MouseClick: { button: 'left', x: -1, y: 0 } }, delay_ms: 0 }];
-      const errors = v.validate('KeyboardShortcut', { mappingName: 'test', keys: ['a'], modifiers: [] }, true, steps);
-      expect(errors.step0_mousePosition).toContain('Mouse coordinates must be positive');
     });
 
     it('validates ScriptExecution step', () => {

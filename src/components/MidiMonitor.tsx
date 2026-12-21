@@ -37,6 +37,10 @@ const MidiMonitor: FC<MidiMonitorProps> = ({ lastEvent }) => {
         <span className="text-[8px] truncate max-w-[100px]">{lastEvent.device_name}</span>
         <span className="text-primary-container font-bold">{formatType(lastEvent.message_type)}</span>
       </div>
+      <div className="flex justify-between text-on-surface-variant border-b border-outline-variant/10 pb-1">
+        <span>Ch</span>
+        <span className="text-primary-container">{lastEvent.channel + 1}</span>
+      </div>
       {isNote && (
         <>
           <div className="flex justify-between text-on-surface-variant border-b border-outline-variant/10 pb-1">
@@ -54,10 +58,6 @@ const MidiMonitor: FC<MidiMonitorProps> = ({ lastEvent }) => {
           <div className="flex justify-between text-on-surface-variant border-b border-outline-variant/10 pb-1">
             <span>CC {lastEvent.data1}</span>
             <span className="text-primary-container">{lastEvent.data2}</span>
-          </div>
-          <div className="flex justify-between text-on-surface-variant">
-            <span>Ch</span>
-            <span>{lastEvent.channel + 1}</span>
           </div>
         </>
       )}

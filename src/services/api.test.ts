@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
+import { TriggerType } from '../types';
 import { midiApi, actionApi, profileApi } from './api';
 import { SystemCommandType } from '../types';
 
@@ -83,6 +84,7 @@ describe('profileApi', () => {
       name: 'Test Mapping',
       midi_channel: 0,
       midi_note_or_cc: 60,
+      trigger_type: TriggerType.Note,
       action: { TypeText: { text: 'hello' } },
     };
     await profileApi.addMappingToProfile(mapping);

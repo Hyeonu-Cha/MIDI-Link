@@ -1,6 +1,6 @@
 [package]
 name = "midi-link"
-version = "0.1.0"
+version = "0.2.0"
 description = "MIDI Desktop Automation App - Transform MIDI controllers into powerful automation tools"
 authors = ["you"]
 edition = "2021"

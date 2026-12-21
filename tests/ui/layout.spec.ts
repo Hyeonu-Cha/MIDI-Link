@@ -74,9 +74,10 @@ function tauriMock() {
       return null;
     },
     add_mapping_to_profile: (a) => {
-      const m = a.mapping as { id: string; midi_channel: number; midi_note_or_cc: number };
+      const m = a.mapping as { id: string; midi_channel: number; midi_note_or_cc: number; trigger_type: string };
       if (store.activeProfileId) {
-        const key = `${m.midi_channel}:${m.midi_note_or_cc}`;
+        const type = { Note: 'note', ControlChange: 'cc', ProgramChange: 'pc' }[m.trigger_type];
+        const key = `${m.midi_channel}:${type}:${m.midi_note_or_cc}`;
         store.profiles[store.activeProfileId].mappings[key] = m;
       }
       return null;
@@ -93,6 +94,9 @@ function tauriMock() {
       return null;
     },
     execute_action: () => null,
+    stop_midi: () => null,
+    get_cursor_position: () => [100, 200],
+    get_profile_load_errors: () => [],
     check_profile_security: () => [],
     import_profile: () => uuid(),
     export_profile: () => null,

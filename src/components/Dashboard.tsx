@@ -1,6 +1,7 @@
 import { FC, useEffect, useState, useRef, useCallback } from 'react';
 import { Profile, MidiEvent, ActionMapping } from '../types';
 import { midiApi, profileApi } from '../services/api';
+import { MidiSource } from '../utils/midi';
 import { listen } from '@tauri-apps/api/event';
 import { getVersion } from '@tauri-apps/api/app';
 import MidiMonitor from './MidiMonitor';
@@ -16,8 +17,8 @@ const Dashboard: FC = () => {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [appVersion, setAppVersion] = useState('');
   const [lastMidiEvent, setLastMidiEvent] = useState<MidiEvent | null>(null);
-  const [showActionEditor, setShowActionEditor] = useState(false);
-  const [selectedMapping, setSelectedMapping] = useState<string | null>(null);
+  /** What the open action editor maps, or null when it is closed. */
+  const [selectedSource, setSelectedSource] = useState<MidiSource | null>(null);
   const [editingMapping, setEditingMapping] = useState<ActionMapping | null>(null);
   const [showProfileSelector, setShowProfileSelector] = useState(false);
   const [triggerMidiSelector, setTriggerMidiSelector] = useState(false);
@@ -45,8 +46,6 @@ const Dashboard: FC = () => {
     }
   }, []);
 
-  useEffect(() => { initializeApp(); }, []);
-
   useEffect(() => {
     const unlisten = listen<MidiEvent>('midi-event', (event) => {
       throttledSetMidiEvent(event.payload);
@@ -57,22 +56,42 @@ const Dashboard: FC = () => {
     };
   }, [throttledSetMidiEvent]);
 
-  const initializeApp = async () => {
+  useEffect(() => {
+    const unlisten = listen<string>('action-error', (event) => addToast(event.payload, 'error'));
+    return () => { unlisten.then((fn) => fn()); };
+  }, [addToast]);
+
+  const refreshProfiles = async () => {
     try {
-      const version = await getVersion();
-      setAppVersion(`v${version}`);
+      setProfiles(await profileApi.getProfiles());
+      setActiveProfile(await profileApi.getActiveProfile());
+    } catch (error) {
+      console.error('Failed to load profiles:', error);
+      addToast('Failed to load profiles.', 'error');
+    }
+  };
+
+  const enableMidi = async () => {
+    try {
       const devices = await midiApi.initializeMidi();
       setMidiEnabled(devices.length > 0);
-      const profileList = await profileApi.getProfiles();
-      setProfiles(profileList);
-      const active = await profileApi.getActiveProfile();
-      setActiveProfile(active);
     } catch (error) {
-      console.error('Failed to initialize app:', error);
-      addToast('Failed to initialize app. Check MIDI devices and try again.', 'error');
+      console.error('Failed to enable MIDI:', error);
+      addToast(`Failed to enable MIDI: ${error}`, 'error');
       setMidiEnabled(false);
     }
   };
+
+  // These are independent, so a MIDI problem does not stop profiles from loading.
+  useEffect(() => {
+    getVersion().then((version) => setAppVersion(`v${version}`)).catch(console.error);
+    profileApi.getProfileLoadErrors()
+      .then((errors) => errors?.forEach((message) => addToast(message, 'error')))
+      .catch(console.error);
+    refreshProfiles();
+    enableMidi();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleProfileChange = async (profileId: string) => {
     try {
@@ -85,15 +104,18 @@ const Dashboard: FC = () => {
     }
   };
 
-  const handleCreateMapping = (channel: number, noteOrCc: number) => {
-    setSelectedMapping(`${channel}:${noteOrCc}`);
-    setShowActionEditor(true);
-  };
-
   const handleEditMapping = (mapping: ActionMapping) => {
     setEditingMapping(mapping);
-    setSelectedMapping(`${mapping.midi_channel}:${mapping.midi_note_or_cc}`);
-    setShowActionEditor(true);
+    setSelectedSource({
+      channel: mapping.midi_channel,
+      trigger: mapping.trigger_type,
+      number: mapping.midi_note_or_cc,
+    });
+  };
+
+  const closeActionEditor = () => {
+    setSelectedSource(null);
+    setEditingMapping(null);
   };
 
   const handleDeleteMapping = async (mappingId: string) => {
@@ -108,17 +130,13 @@ const Dashboard: FC = () => {
   };
 
   const handleToggleMidi = async () => {
-    if (midiEnabled) {
+    if (!midiEnabled) return enableMidi();
+    try {
+      await midiApi.stopMidi();
       setMidiEnabled(false);
-    } else {
-      try {
-        const devices = await midiApi.initializeMidi();
-        setMidiEnabled(devices.length > 0);
-      } catch (error) {
-        console.error('Failed to enable MIDI:', error);
-        addToast('Failed to enable MIDI. No devices found.', 'error');
-        setMidiEnabled(false);
-      }
+    } catch (error) {
+      console.error('Failed to disable MIDI:', error);
+      addToast('Failed to disable MIDI.', 'error');
     }
   };
 
@@ -145,17 +163,12 @@ const Dashboard: FC = () => {
       <header data-testid="dashboard-header" className="flex justify-between items-center w-full px-6 h-16 bg-[#131315] shadow-[0_0_24px_rgba(0,242,255,0.12)] z-50 flex-shrink-0">
         <div className="flex items-center gap-8">
           <h1 data-testid="app-title" className="text-xl font-black tracking-tighter text-[#e1fdff]">MIDI-Link</h1>
-          <nav className="hidden md:flex items-center gap-6">
-            <span className="font-label tracking-tight text-sm uppercase font-medium text-[#e1fdff] border-b-2 border-[#00f2ff] pb-1">Studio</span>
-            <span className="font-label tracking-tight text-sm uppercase font-medium text-[#b9cacb] px-2 py-1 rounded">Devices</span>
-            <span className="font-label tracking-tight text-sm uppercase font-medium text-[#b9cacb] px-2 py-1 rounded">Logs</span>
-          </nav>
         </div>
         <div className="flex items-center gap-4">
           {midiEnabled && (
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-primary-container/10 border border-primary-container/20 pulse-glow">
               <span className="w-2 h-2 rounded-full bg-primary-container animate-pulse" />
-              <span className="text-[10px] font-bold uppercase tracking-widest text-primary-container">Learn Mode Active</span>
+              <span className="text-[10px] font-bold uppercase tracking-widest text-primary-container">MIDI Active</span>
             </div>
           )}
           <div className="h-6 w-px bg-outline-variant/30" />
@@ -167,7 +180,7 @@ const Dashboard: FC = () => {
             onClick={handleToggleMidi}
             title={midiEnabled ? 'Disable MIDI' : 'Enable MIDI'}
           >
-            {midiEnabled ? 'settings_input_component' : 'settings_input_component'}
+            settings_input_component
           </button>
         </div>
       </header>
@@ -201,15 +214,11 @@ const Dashboard: FC = () => {
                   profiles={profiles}
                   activeProfile={activeProfile}
                   onProfileChange={handleProfileChange}
-                  onProfileDeleted={initializeApp}
+                  onProfilesChanged={refreshProfiles}
                 />
               </div>
             )}
 
-            <div className="flex items-center gap-3 px-6 py-3 bg-[#00f2ff]/10 text-[#00f2ff] border-r-4 border-[#00f2ff] cursor-default">
-              <span className="material-symbols-outlined text-lg">settings_input_component</span>
-              <span className="font-label text-xs font-bold uppercase tracking-widest">MIDI Devices</span>
-            </div>
             <button
               data-testid="reconnect-btn"
               className="flex items-center gap-3 px-6 py-3 text-[#b9cacb] hover:bg-[#201f21] hover:text-[#e1fdff] transition-all duration-200 cursor-pointer w-full text-left"
@@ -221,10 +230,6 @@ const Dashboard: FC = () => {
                 {midiReconnecting ? 'Reconnecting…' : 'Reconnect'}
               </span>
             </button>
-            <div className="flex items-center gap-3 px-6 py-3 text-[#b9cacb] cursor-default">
-              <span className="material-symbols-outlined text-lg">bolt</span>
-              <span className="font-label text-xs font-bold uppercase tracking-widest">Automation</span>
-            </div>
           </nav>
 
           <div className="mt-auto px-4 space-y-4">
@@ -285,7 +290,7 @@ const Dashboard: FC = () => {
             {/* Mapping Grid */}
             <MappingGrid
               profile={activeProfile}
-              onCreateMapping={handleCreateMapping}
+              onCreateMapping={setSelectedSource}
               onEditMapping={handleEditMapping}
               onDeleteMapping={handleDeleteMapping}
               requestSelector={triggerMidiSelector}
@@ -317,18 +322,15 @@ const Dashboard: FC = () => {
       </div>
 
       {/* Action Editor Modal */}
-      {showActionEditor && (
+      {selectedSource && (
         <ActionEditor
-          mappingKey={selectedMapping}
+          source={selectedSource}
           profile={activeProfile}
           editingMapping={editingMapping}
-          onClose={() => { setShowActionEditor(false); setSelectedMapping(null); setEditingMapping(null); }}
+          onClose={closeActionEditor}
           onSave={async () => {
-            const active = await profileApi.getActiveProfile();
-            setActiveProfile(active);
-            setShowActionEditor(false);
-            setSelectedMapping(null);
-            setEditingMapping(null);
+            await refreshProfiles();
+            closeActionEditor();
           }}
         />
       )}

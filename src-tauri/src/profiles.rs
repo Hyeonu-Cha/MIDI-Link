@@ -1,17 +1,19 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use log::error;
 use tauri::Manager;
 use crate::actions::ActionMapping;
 use crate::app_detector::{AppDetector, ActiveApp};
+use crate::midi::mapping_key;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Profile {
     pub id: String,
     pub name: String,
     pub description: Option<String>,
-    pub mappings: HashMap<String, ActionMapping>, // Key: "channel:note" or "channel:cc:value"
+    pub mappings: HashMap<String, ActionMapping>, // Key: see `mapping_key`
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
     pub smart_switch_rules: Vec<SmartSwitchRule>,
@@ -40,15 +42,19 @@ impl Profile {
     }
 
     pub fn add_mapping(&mut self, mapping: ActionMapping) {
-        let key = format!("{}:{}", mapping.midi_channel, mapping.midi_note_or_cc);
+        let key = mapping_key(mapping.midi_channel, mapping.trigger_type, mapping.midi_note_or_cc);
         self.mappings.insert(key, mapping);
         self.updated_at = chrono::Utc::now();
     }
 
-    pub fn remove_mapping(&mut self, channel: u8, note_or_cc: u8) {
-        let key = format!("{}:{}", channel, note_or_cc);
-        self.mappings.remove(&key);
-        self.updated_at = chrono::Utc::now();
+    /// Reads a profile, re-keying mappings saved in the older `channel:number` format.
+    pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
+        let mut profile: Profile = serde_json::from_str(json)?;
+        profile.mappings = std::mem::take(&mut profile.mappings)
+            .into_values()
+            .map(|m| (mapping_key(m.midi_channel, m.trigger_type, m.midi_note_or_cc), m))
+            .collect();
+        Ok(profile)
     }
 
     pub fn remove_mapping_by_id(&mut self, mapping_id: &str) {
@@ -56,10 +62,16 @@ impl Profile {
         self.updated_at = chrono::Utc::now();
     }
 
-    pub fn get_mapping(&self, channel: u8, note_or_cc: u8) -> Option<&ActionMapping> {
-        let key = format!("{}:{}", channel, note_or_cc);
-        self.mappings.get(&key)
+    pub fn get_mapping(&self, key: &str) -> Option<&ActionMapping> {
+        self.mappings.get(key)
     }
+}
+
+/// Writes to a temporary file and renames it, so a crash cannot truncate `path`.
+fn write_atomic(path: &Path, contents: &str) -> std::io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, contents)?;
+    fs::rename(&tmp, path)
 }
 
 pub struct ProfileManager {
@@ -68,6 +80,7 @@ pub struct ProfileManager {
     app_data_dir: PathBuf,
     app_detector: AppDetector,
     smart_switching_enabled: bool,
+    load_errors: Vec<String>,
 }
 
 impl ProfileManager {
@@ -77,6 +90,10 @@ impl ProfileManager {
             .app_data_dir()
             .map_err(|e| format!("Failed to get app data directory: {}", e))?;
 
+        Self::from_dir(app_data_dir)
+    }
+
+    pub(crate) fn from_dir(app_data_dir: PathBuf) -> Result<Self, Box<dyn std::error::Error>> {
         // Create the app data directory if it doesn't exist
         fs::create_dir_all(&app_data_dir)?;
 
@@ -86,6 +103,7 @@ impl ProfileManager {
             app_data_dir,
             app_detector: AppDetector::new(),
             smart_switching_enabled: false,
+            load_errors: Vec::new(),
         };
 
         // Load existing profiles
@@ -99,6 +117,13 @@ impl ProfileManager {
             );
             manager.add_profile(default_profile.clone())?;
             manager.set_active_profile(&default_profile.id)?;
+        } else {
+            // Restore the last active profile, or fall back to the oldest one
+            manager.active_profile_id = fs::read_to_string(manager.active_profile_path())
+                .ok()
+                .map(|id| id.trim().to_string())
+                .filter(|id| manager.profiles.contains_key(id))
+                .or_else(|| manager.list_profiles().first().map(|p| p.id.clone()));
         }
 
         Ok(manager)
@@ -109,10 +134,6 @@ impl ProfileManager {
         self.profiles.insert(profile_id.clone(), profile);
         self.save_profile(&profile_id)?;
         Ok(())
-    }
-
-    pub fn get_profile(&self, profile_id: &str) -> Option<&Profile> {
-        self.profiles.get(profile_id)
     }
 
     pub fn get_active_profile(&self) -> Option<&Profile> {
@@ -135,6 +156,7 @@ impl ProfileManager {
     pub fn set_active_profile(&mut self, profile_id: &str) -> Result<(), Box<dyn std::error::Error>> {
         if self.profiles.contains_key(profile_id) {
             self.active_profile_id = Some(profile_id.to_string());
+            write_atomic(&self.active_profile_path(), profile_id)?;
             Ok(())
         } else {
             Err("Profile not found".into())
@@ -142,7 +164,14 @@ impl ProfileManager {
     }
 
     pub fn list_profiles(&self) -> Vec<&Profile> {
-        self.profiles.values().collect()
+        let mut profiles: Vec<&Profile> = self.profiles.values().collect();
+        profiles.sort_by(|a, b| a.created_at.cmp(&b.created_at).then_with(|| a.id.cmp(&b.id)));
+        profiles
+    }
+
+    /// Problems found while loading profiles, for display in the UI.
+    pub fn load_errors(&self) -> &[String] {
+        &self.load_errors
     }
 
     pub fn delete_profile(&mut self, profile_id: &str) -> Result<(), Box<dyn std::error::Error>> {
@@ -166,7 +195,7 @@ impl ProfileManager {
         if let Some(profile) = self.profiles.get(profile_id) {
             let profile_path = self.get_profile_path(profile_id);
             let json = serde_json::to_string_pretty(profile)?;
-            fs::write(profile_path, json)?;
+            write_atomic(&profile_path, &json)?;
         }
         Ok(())
     }
@@ -184,9 +213,17 @@ impl ProfileManager {
             let path = entry.path();
             
             if path.extension().and_then(|s| s.to_str()) == Some("json") {
-                if let Ok(json) = fs::read_to_string(&path) {
-                    if let Ok(profile) = serde_json::from_str::<Profile>(&json) {
+                let loaded = fs::read_to_string(&path)
+                    .map_err(|e| e.to_string())
+                    .and_then(|json| Profile::from_json(&json).map_err(|e| e.to_string()));
+                match loaded {
+                    Ok(profile) => {
                         self.profiles.insert(profile.id.clone(), profile);
+                    }
+                    Err(e) => {
+                        // The file is left in place so it can be repaired by hand
+                        error!("Could not load profile {}: {}", path.display(), e);
+                        self.load_errors.push(format!("Could not load profile {}: {}", path.display(), e));
                     }
                 }
             }
@@ -205,7 +242,7 @@ impl ProfileManager {
 
     pub fn import_profile(&mut self, import_path: &PathBuf) -> Result<String, Box<dyn std::error::Error>> {
         let json = fs::read_to_string(import_path)?;
-        let mut profile: Profile = serde_json::from_str(&json)?;
+        let mut profile = Profile::from_json(&json)?;
 
         // Generate new ID to avoid conflicts
         profile.id = uuid::Uuid::new_v4().to_string();
@@ -236,6 +273,10 @@ impl ProfileManager {
         self.app_data_dir
             .join("profiles")
             .join(format!("{}.json", profile_id))
+    }
+
+    fn active_profile_path(&self) -> PathBuf {
+        self.app_data_dir.join("active_profile")
     }
 
     // Smart Profile Switching Methods
@@ -354,6 +395,7 @@ impl ProfileManager {
 mod tests {
     use super::*;
     use crate::actions::{Action, ActionMapping};
+    use crate::midi::TriggerType;
 
     // -- Profile tests --
 
@@ -388,13 +430,14 @@ mod tests {
             name: "Volume Up".to_string(),
             midi_channel: 0,
             midi_note_or_cc: 60,
+            trigger_type: TriggerType::Note,
             action: Action::TypeText { text: "test".to_string() },
         };
         let created = p.created_at;
         p.add_mapping(mapping);
 
         assert_eq!(p.mappings.len(), 1);
-        assert!(p.mappings.contains_key("0:60"));
+        assert!(p.mappings.contains_key("0:note:60"));
         assert!(p.updated_at >= created);
     }
 
@@ -406,6 +449,7 @@ mod tests {
             name: "First".to_string(),
             midi_channel: 0,
             midi_note_or_cc: 60,
+            trigger_type: TriggerType::Note,
             action: Action::TypeText { text: "first".to_string() },
         };
         let m2 = ActionMapping {
@@ -413,36 +457,14 @@ mod tests {
             name: "Second".to_string(),
             midi_channel: 0,
             midi_note_or_cc: 60,
+            trigger_type: TriggerType::Note,
             action: Action::TypeText { text: "second".to_string() },
         };
         p.add_mapping(m1);
         p.add_mapping(m2);
 
         assert_eq!(p.mappings.len(), 1);
-        assert_eq!(p.mappings["0:60"].name, "Second");
-    }
-
-    #[test]
-    fn profile_remove_mapping() {
-        let mut p = Profile::new("Test".to_string(), None);
-        p.add_mapping(ActionMapping {
-            id: "m-1".to_string(),
-            name: "Test".to_string(),
-            midi_channel: 1,
-            midi_note_or_cc: 42,
-            action: Action::TypeText { text: "x".to_string() },
-        });
-        assert_eq!(p.mappings.len(), 1);
-
-        p.remove_mapping(1, 42);
-        assert!(p.mappings.is_empty());
-    }
-
-    #[test]
-    fn profile_remove_mapping_nonexistent_is_safe() {
-        let mut p = Profile::new("Test".to_string(), None);
-        p.remove_mapping(5, 99); // should not panic
-        assert!(p.mappings.is_empty());
+        assert_eq!(p.mappings["0:note:60"].name, "Second");
     }
 
     #[test]
@@ -453,6 +475,7 @@ mod tests {
             name: "Keep".to_string(),
             midi_channel: 0,
             midi_note_or_cc: 60,
+            trigger_type: TriggerType::Note,
             action: Action::TypeText { text: "a".to_string() },
         });
         p.add_mapping(ActionMapping {
@@ -460,6 +483,7 @@ mod tests {
             name: "Delete".to_string(),
             midi_channel: 0,
             midi_note_or_cc: 61,
+            trigger_type: TriggerType::Note,
             action: Action::TypeText { text: "b".to_string() },
         });
         assert_eq!(p.mappings.len(), 2);
@@ -477,14 +501,15 @@ mod tests {
             name: "Test".to_string(),
             midi_channel: 2,
             midi_note_or_cc: 80,
+            trigger_type: TriggerType::Note,
             action: Action::TypeText { text: "found".to_string() },
         });
 
-        let found = p.get_mapping(2, 80);
+        let found = p.get_mapping("2:note:80");
         assert!(found.is_some());
         assert_eq!(found.unwrap().name, "Test");
 
-        assert!(p.get_mapping(0, 0).is_none());
+        assert!(p.get_mapping("0:note:0").is_none());
     }
 
     // -- Profile serialization --
@@ -497,6 +522,7 @@ mod tests {
             name: "Map".to_string(),
             midi_channel: 0,
             midi_note_or_cc: 60,
+            trigger_type: TriggerType::Note,
             action: Action::OpenUrl { url: "https://test.com".to_string() },
         });
         p.smart_switch_rules.push(SmartSwitchRule {
@@ -560,5 +586,75 @@ mod tests {
         let deserialized: SmartSwitchRule = serde_json::from_str(&json).unwrap();
         assert_eq!(deserialized.window_title_contains, None);
         assert_eq!(deserialized.executable_path_contains, None);
+    }
+
+    // -- Persistence --
+
+    /// A manager over a fresh directory that is deleted when dropped.
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new() -> Self {
+            TempDir(std::env::temp_dir().join(format!("midi-link-test-{}", uuid::Uuid::new_v4())))
+        }
+        fn open(&self) -> ProfileManager {
+            ProfileManager::from_dir(self.0.clone()).unwrap()
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn active_profile_survives_restart() {
+        let dir = TempDir::new();
+        let mut manager = dir.open();
+        let second = Profile::new("Second".to_string(), None);
+        let second_id = second.id.clone();
+        manager.add_profile(second).unwrap();
+        manager.set_active_profile(&second_id).unwrap();
+
+        assert_eq!(dir.open().get_active_profile().unwrap().id, second_id);
+
+        // Deleting it falls back to a remaining profile on the next start
+        manager.delete_profile(&second_id).unwrap();
+        assert_eq!(dir.open().get_active_profile().unwrap().name, "Default");
+    }
+
+    #[test]
+    fn corrupt_profile_is_reported_and_kept() {
+        let dir = TempDir::new();
+        dir.open();
+        let bad = dir.0.join("profiles").join("bad.json");
+        fs::write(&bad, "{ not json").unwrap();
+
+        let manager = dir.open();
+        assert_eq!(manager.list_profiles().len(), 1);
+        assert_eq!(manager.load_errors().len(), 1);
+        assert!(manager.load_errors()[0].contains("bad.json"));
+        assert!(bad.exists());
+    }
+
+    #[test]
+    fn old_mapping_keys_are_upgraded() {
+        let mut p = Profile::new("Old".to_string(), None);
+        p.add_mapping(ActionMapping {
+            id: "m-1".to_string(),
+            name: "Map".to_string(),
+            midi_channel: 0,
+            midi_note_or_cc: 60,
+            trigger_type: TriggerType::Note,
+            action: Action::TypeText { text: "x".to_string() },
+        });
+        let json = serde_json::to_string(&p).unwrap()
+            .replace("0:note:60", "0:60")
+            .replace("\"trigger_type\":\"Note\",", "");
+        assert!(!json.contains("trigger_type"));
+
+        let upgraded = Profile::from_json(&json).unwrap();
+        assert!(upgraded.get_mapping("0:note:60").is_some());
     }
 }

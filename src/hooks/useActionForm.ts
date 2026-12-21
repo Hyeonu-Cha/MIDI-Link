@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { ActionMapping, SystemCommandType, ScriptType, MacroStep } from '../types';
+import { Action, ActionMapping, SystemCommandType, ScriptType, MacroStep } from '../types';
+import { joinArgs } from '../utils/args';
 
 export interface ActionFormState {
   actionType: string;
@@ -7,7 +8,6 @@ export interface ActionFormState {
   // Keyboard Shortcut fields
   keys: string[];
   modifiers: string[];
-  keyInput: string;
   // Application Launch fields
   appPath: string;
   appArgs: string;
@@ -19,7 +19,6 @@ export interface ActionFormState {
   mouseButton: string;
   mouseX: number;
   mouseY: number;
-  isSelectingPoint: boolean;
   // System Command fields
   systemCommand: SystemCommandType;
   // Multi-step Macro fields
@@ -32,124 +31,67 @@ export interface ActionFormState {
   errors: Record<string, string>;
 }
 
+const DEFAULT_STATE: ActionFormState = {
+  actionType: 'KeyboardShortcut',
+  mappingName: '',
+  keys: [],
+  modifiers: [],
+  appPath: '',
+  appArgs: '',
+  url: '',
+  text: '',
+  mouseButton: 'left',
+  mouseX: 0,
+  mouseY: 0,
+  systemCommand: SystemCommandType.VolumeUp,
+  macroSteps: [],
+  isMultiAction: false,
+  scriptType: ScriptType.PowerShell,
+  scriptContent: '',
+  errors: {},
+};
+
+function fieldsFromAction(action: Action): Partial<ActionFormState> {
+  if ('KeyboardShortcut' in action) {
+    return { actionType: 'KeyboardShortcut', ...action.KeyboardShortcut };
+  }
+  if ('LaunchApplication' in action) {
+    const { path, args } = action.LaunchApplication;
+    return { actionType: 'LaunchApplication', appPath: path, appArgs: joinArgs(args) };
+  }
+  if ('OpenUrl' in action) {
+    return { actionType: 'OpenUrl', url: action.OpenUrl.url };
+  }
+  if ('TypeText' in action) {
+    return { actionType: 'TypeText', text: action.TypeText.text };
+  }
+  if ('MouseClick' in action) {
+    const { button, x, y } = action.MouseClick;
+    return { actionType: 'MouseClick', mouseButton: button, mouseX: x, mouseY: y };
+  }
+  if ('SystemCommand' in action) {
+    return { actionType: 'SystemCommand', systemCommand: action.SystemCommand.command_type };
+  }
+  if ('ScriptExecution' in action) {
+    const { script_type, content } = action.ScriptExecution;
+    return { actionType: 'ScriptExecution', scriptType: script_type, scriptContent: content };
+  }
+  // Macro: the first step is edited as the primary action, the rest as additional steps
+  const [first, ...rest] = action.MultiStepMacro.steps;
+  if (!first) return {};
+  return { ...fieldsFromAction(first.action), isMultiAction: rest.length > 0, macroSteps: rest };
+}
+
+function initialState(mapping?: ActionMapping | null): ActionFormState {
+  if (!mapping) return DEFAULT_STATE;
+  return { ...DEFAULT_STATE, mappingName: mapping.name, ...fieldsFromAction(mapping.action) };
+}
+
 export const useActionForm = (editingMapping?: ActionMapping | null) => {
-  const [formState, setFormState] = useState<ActionFormState>({
-    actionType: 'KeyboardShortcut',
-    mappingName: '',
-    keys: [],
-    modifiers: [],
-    keyInput: '',
-    appPath: '',
-    appArgs: '',
-    url: '',
-    text: '',
-    mouseButton: 'left',
-    mouseX: 0,
-    mouseY: 0,
-    isSelectingPoint: false,
-    systemCommand: SystemCommandType.VolumeUp,
-    macroSteps: [],
-    isMultiAction: false,
-    scriptType: ScriptType.PowerShell,
-    scriptContent: '',
-    errors: {},
-  });
+  const [formState, setFormState] = useState<ActionFormState>(() => initialState(editingMapping));
 
-  // Initialize form with existing mapping data if editing
   useEffect(() => {
-    if (editingMapping) {
-      const action = editingMapping.action;
-      const newState: Partial<ActionFormState> = {
-        mappingName: editingMapping.name,
-        macroSteps: [],
-        isMultiAction: false,
-      };
-
-      if ('KeyboardShortcut' in action) {
-        newState.actionType = 'KeyboardShortcut';
-        newState.keys = action.KeyboardShortcut.keys;
-        newState.modifiers = action.KeyboardShortcut.modifiers;
-      } else if ('LaunchApplication' in action) {
-        newState.actionType = 'LaunchApplication';
-        newState.appPath = action.LaunchApplication.path;
-        newState.appArgs = action.LaunchApplication.args.join(' ');
-      } else if ('OpenUrl' in action) {
-        newState.actionType = 'OpenUrl';
-        newState.url = action.OpenUrl.url;
-      } else if ('TypeText' in action) {
-        newState.actionType = 'TypeText';
-        newState.text = action.TypeText.text;
-      } else if ('MouseClick' in action) {
-        newState.actionType = 'MouseClick';
-        newState.mouseButton = action.MouseClick.button;
-        newState.mouseX = action.MouseClick.x;
-        newState.mouseY = action.MouseClick.y;
-      } else if ('SystemCommand' in action) {
-        newState.actionType = 'SystemCommand';
-        newState.systemCommand = action.SystemCommand.command_type;
-      } else if ('MultiStepMacro' in action) {
-        const steps = action.MultiStepMacro.steps;
-        if (steps.length > 0) {
-          const firstStep = steps[0];
-          const firstAction = firstStep.action;
-
-          // Set the action type based on the first step
-          if ('KeyboardShortcut' in firstAction) {
-            newState.actionType = 'KeyboardShortcut';
-            newState.keys = firstAction.KeyboardShortcut.keys;
-            newState.modifiers = firstAction.KeyboardShortcut.modifiers;
-          } else if ('LaunchApplication' in firstAction) {
-            newState.actionType = 'LaunchApplication';
-            newState.appPath = firstAction.LaunchApplication.path;
-            newState.appArgs = firstAction.LaunchApplication.args.join(' ');
-          } else if ('OpenUrl' in firstAction) {
-            newState.actionType = 'OpenUrl';
-            newState.url = firstAction.OpenUrl.url;
-          } else if ('TypeText' in firstAction) {
-            newState.actionType = 'TypeText';
-            newState.text = firstAction.TypeText.text;
-          } else if ('SystemCommand' in firstAction) {
-            newState.actionType = 'SystemCommand';
-            newState.systemCommand = firstAction.SystemCommand.command_type;
-          }
-
-          // If there are multiple steps, enable multi-action mode
-          if (steps.length > 1) {
-            newState.isMultiAction = true;
-            newState.macroSteps = steps.slice(1); // All steps except the first one
-          }
-        }
-      } else if ('ScriptExecution' in action) {
-        newState.actionType = 'ScriptExecution';
-        newState.scriptType = action.ScriptExecution.script_type;
-        newState.scriptContent = action.ScriptExecution.content;
-      }
-
-      setFormState(prevState => ({ ...prevState, ...newState }));
-    } else {
-      // Reset form for new mapping
-      setFormState({
-        actionType: 'KeyboardShortcut',
-        mappingName: '',
-        keys: [],
-        modifiers: [],
-        keyInput: '',
-        appPath: '',
-        appArgs: '',
-        url: '',
-        text: '',
-        mouseButton: 'left',
-        mouseX: 0,
-        mouseY: 0,
-        isSelectingPoint: false,
-        systemCommand: SystemCommandType.VolumeUp,
-        macroSteps: [],
-        isMultiAction: false,
-        scriptType: ScriptType.PowerShell,
-        scriptContent: '',
-        errors: {},
-      });
-    }
+    setFormState(initialState(editingMapping));
   }, [editingMapping]);
 
   const updateField = <K extends keyof ActionFormState>(

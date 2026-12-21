@@ -46,15 +46,6 @@
 }
 .toast-animate { animation: toast-slide-in 0.2s ease-out; }
 
-/* Point selection overlay */
-.point-selection-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(255, 0, 0, 0.1);
-  cursor: crosshair;
-  z-index: 9999;
-}
-
 /* Native select/input dark overrides (Tailwind forms plugin not installed) */
 select, input, textarea {
   background-color: transparent;

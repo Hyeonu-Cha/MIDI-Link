@@ -1,5 +1,8 @@
 import { MacroStep } from '../types';
 
+/** Same schemes as `validate_url` in `src-tauri/src/actions.rs`. */
+const URL_PATTERN = /^\s*(https?:\/\/|mailto:).+/i;
+
 export interface ValidatableFormData {
   mappingName?: string;
   keys?: string[];
@@ -7,8 +10,6 @@ export interface ValidatableFormData {
   appPath?: string;
   url?: string;
   text?: string;
-  mouseX?: number;
-  mouseY?: number;
   scriptContent?: string;
 }
 
@@ -49,18 +50,13 @@ export class ActionValidator {
       case 'OpenUrl':
         if (!formData.url?.trim()) {
           this.errors.url = 'URL is required';
-        } else if (!formData.url.match(/^https?:\/\/.+/)) {
-          this.errors.url = 'URL must start with http:// or https://';
+        } else if (!formData.url.match(URL_PATTERN)) {
+          this.errors.url = 'URL must start with http://, https:// or mailto:';
         }
         break;
       case 'TypeText':
         if (!formData.text?.trim()) {
           this.errors.text = 'Text to type is required';
-        }
-        break;
-      case 'MouseClick':
-        if ((formData.mouseX ?? 0) < 0 || (formData.mouseY ?? 0) < 0) {
-          this.errors.mousePosition = 'Mouse coordinates must be positive';
         }
         break;
       case 'ScriptExecution':
@@ -85,8 +81,8 @@ export class ActionValidator {
       if ('OpenUrl' in stepAction) {
         if (!stepAction.OpenUrl.url.trim()) {
           this.errors[`${stepPrefix}_url`] = `Step ${index + 1}: URL is required`;
-        } else if (!stepAction.OpenUrl.url.match(/^https?:\/\/.+/)) {
-          this.errors[`${stepPrefix}_url`] = `Step ${index + 1}: URL must start with http:// or https://`;
+        } else if (!stepAction.OpenUrl.url.match(URL_PATTERN)) {
+          this.errors[`${stepPrefix}_url`] = `Step ${index + 1}: URL must start with http://, https:// or mailto:`;
         }
       } else if ('LaunchApplication' in stepAction) {
         if (!stepAction.LaunchApplication.path.trim()) {
@@ -99,10 +95,6 @@ export class ActionValidator {
       } else if ('KeyboardShortcut' in stepAction) {
         if (stepAction.KeyboardShortcut.keys.length === 0 && stepAction.KeyboardShortcut.modifiers.length === 0) {
           this.errors[`${stepPrefix}_keys`] = `Step ${index + 1}: At least one key or modifier is required`;
-        }
-      } else if ('MouseClick' in stepAction) {
-        if (stepAction.MouseClick.x < 0 || stepAction.MouseClick.y < 0) {
-          this.errors[`${stepPrefix}_mousePosition`] = `Step ${index + 1}: Mouse coordinates must be positive`;
         }
       } else if ('ScriptExecution' in stepAction) {
         if (!stepAction.ScriptExecution.content.trim()) {

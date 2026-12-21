@@ -12,7 +12,7 @@ Create a completely **free**, **offline-first** desktop application that transfo
 - **🎹 Plug & Play MIDI Support**: Automatic detection and listening for any MIDI device
 - **⚡ Real-time Action Engine**: Execute system actions triggered by MIDI input
 - **📊 Visual Dashboard**: Clean, modern interface with real-time MIDI monitoring
-- **🎛️ Learning Mode**: Click to learn - capture MIDI input for easy mapping
+- **🎛️ Notes, CCs and Program Changes**: Map keys, pads, buttons, knobs and faders
 - **💾 Profile System**: Save and switch between different mapping configurations
 - **🔧 Multiple Action Types**:
   - Keyboard shortcuts (with modifier support)
@@ -25,14 +25,14 @@ Create a completely **free**, **offline-first** desktop application that transfo
   - **🖥️ Advanced system commands** (18+ actions)
 
 ### Advanced Features (Implemented)
-- **🤖 Smart Profiles**: Auto-switch based on active application
-- **📤 Import/Export**: Share profiles with other users
 - **🔧 Advanced System Control**: Volume, brightness, window management, screenshots
 - **⏱️ Macro Automation**: Chain multiple actions with precise timing
 - **🖥️ Cross-Platform Scripts**: Run platform-specific automation scripts
-- **🎯 Context Awareness**: Profiles adapt automatically to your workflow
 
 ### Future Features (Planned)
+- **🎛️ Learn Mode**: Press a control to fill in its channel and number
+- **🤖 Smart Profiles**: Auto-switch based on active application (backend only, no UI yet)
+- **📤 Import/Export**: Share profiles with other users (backend only, no UI yet)
 - **🎵 Velocity Sensitivity**: Different actions based on how hard you press
 - **🎚️ Continuous Controls**: Map faders and knobs to gradual adjustments
 - **🔌 Plugin System**: Extensible architecture for custom actions
@@ -85,14 +85,15 @@ npm run tauri build
 ### First Time Setup
 1. **Connect your MIDI device** - Any MIDI controller (keyboard, pad controller, mixer, etc.)
 2. **Launch MIDI-Link** - The app will automatically detect your device
-3. **Create a profile** - Click the "+" button to create your first profile
-4. **Enable Learn Mode** - Click "Learn Mode" and press any MIDI key/pad
-5. **Configure action** - Choose what happens when you press that key
+3. **Create a profile** - A "Default" profile is ready to use; add more with the "+" button under "Profile Select"
+4. **Find your control** - Press a key or pad and read its number in the MIDI Monitor
+5. **Create a mapping** - Click "New Mapping", enter that channel, message type and number, then choose an action
 6. **Test it out** - Press the MIDI key and watch your action execute!
 
 ### Creating Mappings
-1. Click **"Learn Mode"** to activate learning
-2. Press any **MIDI key, pad, or turn a knob** on your controller
+1. Press the **MIDI key, pad or button** and note what the **MIDI Monitor** shows
+2. Click **"New Mapping"** and enter the channel, message type (Note, CC or Program Change) and number.
+   A CC mapping runs once each time the control rises to 64 or higher
 3. Choose your **action type**:
    - **Keyboard Shortcut**: Send key combinations (Ctrl+C, Alt+Tab, etc.)
    - **Launch Application**: Open any program
@@ -105,7 +106,6 @@ npm run tauri build
 ### Managing Profiles
 - **Switch profiles** using the dropdown in the left panel
 - **Create new profiles** for different workflows or applications
-- **Import/Export** profiles to share with others (coming soon)
 
 ## 🎛️ Supported MIDI Controllers
 
@@ -120,7 +120,7 @@ No device-specific setup required - if it sends MIDI, MIDI-Link can use it!
 
 ## 🏗️ Development Status
 
-This project has completed **Phase 1: MVP** and **Phase 2: Enhanced Features** from our [Product Requirements Document](./prd.md).
+**Phase 1: MVP** is complete and **Phase 2: Enhanced Features** is in progress.
 
 ### ✅ Completed (Phase 1: MVP)
 - Core infrastructure and project setup
@@ -128,14 +128,13 @@ This project has completed **Phase 1: MVP** and **Phase 2: Enhanced Features** f
 - Basic action system with keyboard shortcuts, app launch, URL opening
 - Profile and mapping system with local storage
 - React frontend with dashboard, mapping grid, and action editor
-- Real-time MIDI monitor and learning mode
+- Real-time MIDI monitor
 
-### ✅ Completed (Phase 2: Enhanced Features)
+### 🚧 In Progress (Phase 2: Enhanced Features)
 - **Advanced Action System**: Multi-step macros, script execution, 18+ system commands
-- **Smart Profile Switching**: Automatic profile switching based on active application
-- **Import/Export Functionality**: Share profiles with other users
 - **Enhanced UI/UX**: Comprehensive action editors and improved user experience
-- **Cross-Platform Integration**: Platform-specific system commands and app detection
+- **Cross-Platform Integration**: Platform-specific system commands. On Linux, brightness, window, desktop and screenshot commands are not supported yet
+- **Still to do**: UI for Learn Mode, smart profile switching and import/export
 
 ### 📅 Planned (Phase 3: Ecosystem)
 - Plugin architecture and community extensions
@@ -143,8 +142,6 @@ This project has completed **Phase 1: MVP** and **Phase 2: Enhanced Features** f
 - Hardware feedback and LED control
 - Pre-built integrations (OBS, Discord, Spotify)
 - Mini Mode compact overlay
-
-See [Progress.md](./Progress.md) for detailed development tracking.
 
 ## 🤝 Contributing
 

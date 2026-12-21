@@ -1,9 +1,10 @@
 import { FC, useState, useEffect } from 'react';
-import { Profile, ActionMapping, Action } from '../types';
+import { Profile, ActionMapping, Action, TriggerType } from '../types';
+import { MidiSource, TRIGGER_LABELS, mappingKey, sourceLabel } from '../utils/midi';
 
 interface MappingGridProps {
   profile: Profile | null;
-  onCreateMapping: (channel: number, noteOrCc: number) => void;
+  onCreateMapping: (source: MidiSource) => void;
   onEditMapping?: (mapping: ActionMapping) => void;
   onDeleteMapping?: (mappingId: string) => void;
   requestSelector?: boolean;
@@ -146,6 +147,7 @@ const MappingGrid: FC<MappingGridProps> = ({
 }) => {
   const [showMidiSelector, setShowMidiSelector] = useState(false);
   const [selectedChannel, setSelectedChannel] = useState(1);
+  const [selectedTrigger, setSelectedTrigger] = useState(TriggerType.Note);
   const [selectedMidiValue, setSelectedMidiValue] = useState(60);
   const [midiError, setMidiError] = useState('');
 
@@ -160,12 +162,22 @@ const MappingGrid: FC<MappingGridProps> = ({
   const [confirmDelete, setConfirmDelete] = useState<ActionMapping | null>(null);
 
   const handleManualMapping = () => {
-    const key = `${selectedChannel - 1}:${selectedMidiValue}`;
-    if (profile && profile.mappings[key]) {
-      setMidiError(`Ch ${selectedChannel}, Value ${selectedMidiValue} is already used by "${profile.mappings[key].name}".`);
+    const inRange = (n: number, min: number, max: number) => Number.isInteger(n) && n >= min && n <= max;
+    if (!inRange(selectedChannel, 1, 16)) {
+      setMidiError('Channel must be between 1 and 16.');
       return;
     }
-    onCreateMapping(selectedChannel - 1, selectedMidiValue);
+    if (!inRange(selectedMidiValue, 0, 127)) {
+      setMidiError('Value must be between 0 and 127.');
+      return;
+    }
+    const source: MidiSource = { channel: selectedChannel - 1, trigger: selectedTrigger, number: selectedMidiValue };
+    const existing = profile?.mappings[mappingKey(source)];
+    if (existing) {
+      setMidiError(`${sourceLabel(source)} is already used by "${existing.name}".`);
+      return;
+    }
+    onCreateMapping(source);
     setShowMidiSelector(false);
     setMidiError('');
   };
@@ -183,7 +195,7 @@ const MappingGrid: FC<MappingGridProps> = ({
   const mappings = Object.values(profile.mappings).sort((a, b) =>
     a.midi_channel !== b.midi_channel
       ? a.midi_channel - b.midi_channel
-      : a.midi_note_or_cc - b.midi_note_or_cc
+      : a.midi_note_or_cc - b.midi_note_or_cc || a.trigger_type.localeCompare(b.trigger_type)
   );
   const emptySlots = 1;
 
@@ -207,7 +219,7 @@ const MappingGrid: FC<MappingGridProps> = ({
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-[10px] font-mono text-on-surface-variant bg-surface-container-lowest px-2 py-1 rounded">
-                    CH {String(mapping.midi_channel + 1).padStart(2, '0')} : CC {String(mapping.midi_note_or_cc).padStart(2, '0')}
+                    {sourceLabel({ channel: mapping.midi_channel, trigger: mapping.trigger_type, number: mapping.midi_note_or_cc })}
                   </span>
                   <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                     <button
@@ -315,6 +327,23 @@ const MappingGrid: FC<MappingGridProps> = ({
                 />
               </div>
               <div className="space-y-2">
+                <label htmlFor="midi-trigger" className="font-mono text-[10px] font-bold uppercase tracking-widest text-primary/60">Message Type</label>
+                <select
+                  id="midi-trigger"
+                  data-testid="midi-trigger-select"
+                  value={selectedTrigger}
+                  onChange={(e) => { setSelectedTrigger(e.target.value as TriggerType); setMidiError(''); }}
+                  className="w-full bg-surface-container-high border border-outline-variant/30 focus:border-primary-container text-on-surface text-sm px-3 py-1.5 rounded-lg outline-none cursor-pointer"
+                >
+                  <option value={TriggerType.Note}>Note (key or pad)</option>
+                  <option value={TriggerType.ControlChange}>Control Change (button, knob or fader)</option>
+                  <option value={TriggerType.ProgramChange}>Program Change</option>
+                </select>
+                {selectedTrigger === TriggerType.ControlChange && (
+                  <p className="text-[10px] text-on-surface-variant">Runs once each time the control rises to 64 or higher.</p>
+                )}
+              </div>
+              <div className="space-y-2">
                 <label className="font-mono text-[10px] font-bold uppercase tracking-widest text-primary/60">MIDI Value (0–127)</label>
                 <input
                   data-testid="midi-value-input"
@@ -329,7 +358,7 @@ const MappingGrid: FC<MappingGridProps> = ({
                   className="w-full accent-primary-container mt-1"
                 />
                 <p className="font-mono text-[10px] text-on-surface-variant">
-                  Channel {selectedChannel} · Value {selectedMidiValue}
+                  Channel {selectedChannel} · {TRIGGER_LABELS[selectedTrigger]} {selectedMidiValue} — the MIDI Monitor shows what your controller sends
                 </p>
               </div>
               {midiError && <p data-testid="midi-selector-error" className="text-xs text-error">{midiError}</p>}

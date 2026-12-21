@@ -3,6 +3,9 @@ import { Profile, Action, ActionMapping, SystemCommandType, MacroStep } from '..
 import { profileApi } from '../services/api';
 import { useActionForm } from '../hooks/useActionForm';
 import { ActionValidator } from '../utils/ActionValidator';
+import { splitArgs } from '../utils/args';
+import { MidiSource, mappingKey, sourceLabel } from '../utils/midi';
+import KeyboardShortcutEditor from './ActionFields/KeyboardShortcutEditor';
 import ActionFieldsRenderer from './ActionFields/ActionFieldsRenderer';
 
 /** Extract the type key and payload from a discriminated union Action. */
@@ -27,14 +30,14 @@ function getStepIcon(actionType: string): string {
 }
 
 interface ActionEditorProps {
-  mappingKey: string | null;
+  source: MidiSource;
   profile: Profile | null;
   editingMapping?: ActionMapping | null;
   onClose: () => void;
   onSave: () => void;
 }
 
-const ActionEditor: FC<ActionEditorProps> = ({ mappingKey, profile, editingMapping, onClose, onSave }) => {
+const ActionEditor: FC<ActionEditorProps> = ({ source, profile, editingMapping, onClose, onSave }) => {
   const { formState, updateField, setErrors, clearError } = useActionForm(editingMapping);
 
   const buildAction = (): Action => {
@@ -45,7 +48,7 @@ const ActionEditor: FC<ActionEditorProps> = ({ mappingKey, profile, editingMappi
     let primaryAction: Action;
     switch (actionType) {
       case 'KeyboardShortcut': primaryAction = { KeyboardShortcut: { keys, modifiers } }; break;
-      case 'LaunchApplication': primaryAction = { LaunchApplication: { path: appPath, args: appArgs ? appArgs.split(' ') : [] } }; break;
+      case 'LaunchApplication': primaryAction = { LaunchApplication: { path: appPath, args: splitArgs(appArgs) } }; break;
       case 'OpenUrl': primaryAction = { OpenUrl: { url } }; break;
       case 'TypeText': primaryAction = { TypeText: { text } }; break;
       case 'MouseClick': primaryAction = { MouseClick: { button: mouseButton, x: mouseX, y: mouseY } }; break;
@@ -60,34 +63,25 @@ const ActionEditor: FC<ActionEditorProps> = ({ mappingKey, profile, editingMappi
   };
 
   const handleSave = async () => {
-    if (!mappingKey || !profile) return;
+    if (!profile) return;
     const validator = new ActionValidator();
     const validationErrors = validator.validate(formState.actionType, formState, formState.isMultiAction, formState.macroSteps);
     setErrors(validationErrors);
     if (validator.hasErrors()) return;
 
-    const [channel, noteOrCc] = mappingKey.split(':').map(Number);
     const mapping: ActionMapping = {
-      id: editingMapping ? editingMapping.id : `${profile.id}_${mappingKey}`,
-      name: formState.mappingName || `Mapping ${mappingKey}`,
-      midi_channel: channel,
-      midi_note_or_cc: noteOrCc,
+      id: editingMapping ? editingMapping.id : `${profile.id}_${mappingKey(source)}`,
+      name: formState.mappingName,
+      midi_channel: source.channel,
+      midi_note_or_cc: source.number,
+      trigger_type: source.trigger,
       action: buildAction(),
     };
 
     try {
-      if (editingMapping) {
-        await profileApi.deleteMapping(editingMapping.id);
-        try {
-          await profileApi.addMappingToProfile(mapping);
-        } catch {
-          await profileApi.addMappingToProfile(editingMapping);
-          setErrors({ general: 'Failed to save mapping. Original mapping restored.' });
-          return;
-        }
-      } else {
-        await profileApi.addMappingToProfile(mapping);
-      }
+      // Replaces the existing mapping for the same MIDI source. If editing ever allows
+      // changing the source, that needs an atomic update command in the backend.
+      await profileApi.addMappingToProfile(mapping);
       onSave();
     } catch {
       setErrors({ general: 'Failed to save mapping. Please try again.' });
@@ -102,6 +96,7 @@ const ActionEditor: FC<ActionEditorProps> = ({ mappingKey, profile, editingMappi
 
   const removeStep = (index: number) => {
     updateField('macroSteps', formState.macroSteps.filter((_, i) => i !== index));
+    setErrors({}); // step errors are keyed by index
   };
 
   const addStep = (actionType: string) => {
@@ -117,10 +112,6 @@ const ActionEditor: FC<ActionEditorProps> = ({ mappingKey, profile, editingMappi
     updateField('macroSteps', [...formState.macroSteps, { action: newAction, delay_ms: 500 }]);
   };
 
-  const midiLabel = mappingKey
-    ? (() => { const [ch, val] = mappingKey.split(':'); return `CH ${String(Number(ch) + 1).padStart(2,'0')} : CC ${String(val).padStart(2,'0')}`; })()
-    : 'New Mapping';
-
   return (
     <div data-testid="action-editor-modal" className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-background/90 backdrop-blur-lg">
       <div data-testid="action-editor-modal-content" className="w-full max-w-2xl cyber-panel rounded-2xl shadow-[0_0_80px_rgba(0,0,0,0.8)] border border-primary/20 overflow-hidden">
@@ -133,7 +124,7 @@ const ActionEditor: FC<ActionEditorProps> = ({ mappingKey, profile, editingMappi
             </span>
             <h2 className="text-2xl font-headline font-black text-on-surface tracking-tight">
               {editingMapping ? 'Edit Mapping: ' : 'New Mapping: '}
-              <span className="text-primary-container text-glow">{midiLabel}</span>
+              <span className="text-primary-container text-glow">{sourceLabel(source)}</span>
             </h2>
           </div>
           <button data-testid="action-editor-close-btn" className="text-on-surface-variant hover:text-primary transition-all p-1 hover:bg-primary/10 rounded" onClick={onClose}>
@@ -277,6 +268,7 @@ const ActionEditor: FC<ActionEditorProps> = ({ mappingKey, profile, editingMappi
                                       default:                  newAction = { OpenUrl: { url: '' } };
                                     }
                                     updateStep(index, { ...step, action: newAction });
+                                    setErrors({});
                                   }}
                                   className={`text-sm font-headline font-bold bg-transparent outline-none cursor-pointer ${isLast ? 'text-primary-container' : 'text-on-surface'}`}
                                 >
@@ -332,29 +324,14 @@ const ActionEditor: FC<ActionEditorProps> = ({ mappingKey, profile, editingMappi
                               </select>
                             )}
                             {stepActionType === 'KeyboardShortcut' && (
-                              <div className="space-y-1">
-                                <input
-                                  type="text" value={actionData.keys.join(', ')} placeholder="a, b, enter"
-                                  onChange={(e) => { updateStep(index, { ...step, action: { KeyboardShortcut: { keys: e.target.value.split(',').map((k: string) => k.trim()).filter(Boolean), modifiers: actionData.modifiers } } }); clearError(`${errPrefix}_keys`); }}
-                                  className="w-full bg-transparent border-b border-primary/20 text-on-surface text-sm px-0 py-1 outline-none placeholder:text-on-surface-variant/40"
-                                />
-                                <div data-testid="modifier-checkboxes" className="flex gap-3">
-                                  {['ctrl', 'alt', 'shift', 'meta'].map(mod => (
-                                    <label key={mod} className="flex items-center gap-1 cursor-pointer">
-                                      <input
-                                        type="checkbox"
-                                        checked={actionData.modifiers.includes(mod)}
-                                        onChange={(e) => {
-                                          const modifiers = e.target.checked ? [...actionData.modifiers, mod] : actionData.modifiers.filter((m: string) => m !== mod);
-                                          updateStep(index, { ...step, action: { KeyboardShortcut: { keys: actionData.keys, modifiers } } });
-                                        }}
-                                        className="accent-primary-container"
-                                      />
-                                      <span className="text-[10px] text-on-surface-variant uppercase">{mod}</span>
-                                    </label>
-                                  ))}
-                                </div>
-                              </div>
+                              <KeyboardShortcutEditor
+                                keys={actionData.keys}
+                                modifiers={actionData.modifiers}
+                                errors={{}}
+                                onKeysChange={(keys) => { updateStep(index, { ...step, action: { KeyboardShortcut: { keys, modifiers: actionData.modifiers } } }); clearError(`${errPrefix}_keys`); }}
+                                onModifiersChange={(modifiers) => { updateStep(index, { ...step, action: { KeyboardShortcut: { keys: actionData.keys, modifiers } } }); clearError(`${errPrefix}_keys`); }}
+                                onErrorClear={clearError}
+                              />
                             )}
                             <div className="flex items-center gap-2 mt-1">
                               <span className="font-mono text-[9px] text-on-surface-variant uppercase">Delay</span>
@@ -365,8 +342,9 @@ const ActionEditor: FC<ActionEditorProps> = ({ mappingKey, profile, editingMappi
                               />
                               <span className="font-mono text-[9px] text-on-surface-variant">ms</span>
                             </div>
-                            {formState.errors[`${errPrefix}_url`] && <p className="text-xs text-error">{formState.errors[`${errPrefix}_url`]}</p>}
-                            {formState.errors[`${errPrefix}_keys`] && <p className="text-xs text-error">{formState.errors[`${errPrefix}_keys`]}</p>}
+                            {Object.entries(formState.errors)
+                              .filter(([field]) => field.startsWith(`${errPrefix}_`))
+                              .map(([field, message]) => <p key={field} className="text-xs text-error">{message}</p>)}
                           </div>
                         </div>
                       </div>

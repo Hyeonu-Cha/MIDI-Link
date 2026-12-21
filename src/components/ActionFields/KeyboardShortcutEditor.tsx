@@ -1,47 +1,29 @@
 import React, { useId, useState } from 'react';
+import { parseKey } from '../../utils/keys';
 
 interface KeyboardShortcutEditorProps {
   keys: string[];
   modifiers: string[];
-  keyInput: string;
   errors: Record<string, string>;
   onKeysChange: (keys: string[]) => void;
   onModifiersChange: (modifiers: string[]) => void;
-  onKeyInputChange: (keyInput: string) => void;
   onErrorClear: (field: string) => void;
 }
 
 const MODIFIER_KEYS = new Set(['control', 'ctrl', 'alt', 'shift', 'meta', 'os', 'super']);
 const MAX_KEY_LENGTH = 16;
 
-function normalizeKey(raw: string): string {
-  const key = raw.trim().toLowerCase();
-  if (key === ' ') return 'space';
-  if (key === 'escape') return 'esc';
-  if (key === 'arrowup') return 'up';
-  if (key === 'arrowdown') return 'down';
-  if (key === 'arrowleft') return 'left';
-  if (key === 'arrowright') return 'right';
-  return key;
-}
-
-function isValidKey(key: string): boolean {
-  if (!key || key.length > MAX_KEY_LENGTH) return false;
-  if (MODIFIER_KEYS.has(key)) return false;
-  return /^[a-z0-9_\-+=\[\]{};:'",.<>/?\\|`~!@#$%^&*()]+$|^(space|enter|tab|backspace|esc|delete|insert|home|end|pageup|pagedown|up|down|left|right|f[1-9]|f1[0-2]|capslock|numlock|scrolllock|printscreen|pause)$/.test(key);
-}
-
 const KeyboardShortcutEditor: React.FC<KeyboardShortcutEditorProps> = ({
   keys,
   modifiers,
-  keyInput,
   errors,
   onKeysChange,
   onModifiersChange,
-  onKeyInputChange,
   onErrorClear,
 }) => {
   const inputId = useId();
+  const [keyInput, setKeyInput] = useState('');
+  const [keyError, setKeyError] = useState('');
   const [captureMode, setCaptureMode] = useState(false);
 
   const handleModifierToggle = (modifier: string) => {
@@ -53,17 +35,19 @@ const KeyboardShortcutEditor: React.FC<KeyboardShortcutEditorProps> = ({
   };
 
   const addKey = (raw: string) => {
-    const key = normalizeKey(raw);
-    if (!isValidKey(key) || keys.includes(key)) return false;
-    onKeysChange([...keys, key]);
-    onKeyInputChange('');
+    if (!raw) return;
+    const key = parseKey(raw);
+    if (!key) {
+      setKeyError(`"${raw}" is not a supported key`);
+      return;
+    }
+    if (!keys.includes(key)) onKeysChange([...keys, key]);
+    setKeyInput('');
+    setKeyError('');
     if (errors.keys) onErrorClear('keys');
-    return true;
   };
 
-  const handleAddKey = () => {
-    addKey(keyInput);
-  };
+  const handleAddKey = () => addKey(keyInput);
 
   const handleRemoveKey = (key: string) => {
     onKeysChange(keys.filter(k => k !== key));
@@ -119,7 +103,7 @@ const KeyboardShortcutEditor: React.FC<KeyboardShortcutEditorProps> = ({
             type="text"
             value={keyInput}
             maxLength={MAX_KEY_LENGTH}
-            onChange={(e) => onKeyInputChange(e.target.value)}
+            onChange={(e) => { setKeyInput(e.target.value); setKeyError(''); }}
             onBlur={() => setCaptureMode(false)}
             placeholder={captureMode ? 'press any key…' : 'e.g. a, space, enter'}
             onKeyDown={handleInputKeyDown}
@@ -166,6 +150,7 @@ const KeyboardShortcutEditor: React.FC<KeyboardShortcutEditorProps> = ({
             ))}
           </div>
         )}
+        {keyError && <p className="text-xs text-error">{keyError}</p>}
         {errors.keys && <p className="text-xs text-error">{errors.keys}</p>}
       </div>
     </div>
