@@ -5,7 +5,7 @@ import { useModalFocus } from '../hooks/useModalFocus';
 
 interface MappingGridProps {
   profile: Profile | null;
-  activeSourceKey?: string | null;
+  activeSourceKeys?: ReadonlySet<string>;
   onCreateMapping: (source: MidiSource) => void;
   onEditMapping?: (mapping: ActionMapping) => void;
   onDeleteMapping?: (mappingId: string) => void;
@@ -96,7 +96,7 @@ function getActionInfo(action: Action): ActionInfo {
 
 const MappingGrid: FC<MappingGridProps> = ({
   profile,
-  activeSourceKey,
+  activeSourceKeys,
   onCreateMapping,
   onEditMapping,
   onDeleteMapping,
@@ -192,11 +192,12 @@ const MappingGrid: FC<MappingGridProps> = ({
             trigger: mapping.trigger_type,
             number: mapping.midi_note_or_cc,
           };
-          const isTriggered = activeSourceKey === mappingKey(source);
+          const isTriggered = activeSourceKeys?.has(mappingKey(source)) ?? false;
 
           return (
             <div
               data-testid="mapping-card"
+              data-active={isTriggered}
               key={mapping.id}
               role="button"
               tabIndex={0}

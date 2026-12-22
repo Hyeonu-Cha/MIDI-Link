@@ -19,110 +19,12 @@
  */
 
 import { test, expect, Page } from '@playwright/test';
+import { tauriMock } from './tauri-mock';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const VP = { width: 1200, height: 800 };
 const tid = (id: string) => `[data-testid="${id}"]`;
-
-// ─── Tauri v2 IPC mock ────────────────────────────────────────────────────────
-
-function tauriMock() {
-  const store: {
-    profiles: Record<string, {
-      id: string; name: string; description: string;
-      mappings: Record<string, unknown>; smart_switch_rules: unknown[];
-    }>;
-    activeProfileId: string | null;
-  } = { profiles: {}, activeProfileId: null };
-
-  function uuid() {
-    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-      const r = (Math.random() * 16) | 0;
-      return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
-    });
-  }
-
-  const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
-    initialize_midi: () => ['Mock MIDI Device'],
-    get_midi_devices: () => ['Mock MIDI Device'],
-    reconnect_midi: () => ['Mock MIDI Device'],
-    'plugin:app|version': () => '0.2.0-test',
-    'plugin:app|name': () => 'MIDI-Link',
-    get_profiles: () => Object.values(store.profiles),
-    get_active_profile: () =>
-      store.activeProfileId ? { ...store.profiles[store.activeProfileId] } : null,
-    create_profile: (a) => {
-      const id = uuid();
-      store.profiles[id] = {
-        id,
-        name: a.name as string,
-        description: (a.description as string) || '',
-        mappings: {},
-        smart_switch_rules: [],
-      };
-      store.activeProfileId = id;
-      return id;
-    },
-    set_active_profile: (a) => {
-      store.activeProfileId = a.profileId as string;
-      return null;
-    },
-    delete_profile: (a) => {
-      delete store.profiles[a.profileId as string];
-      if (store.activeProfileId === a.profileId) {
-        store.activeProfileId = Object.keys(store.profiles)[0] ?? null;
-      }
-      return null;
-    },
-    add_mapping_to_profile: (a) => {
-      const m = a.mapping as { id: string; midi_channel: number; midi_note_or_cc: number; trigger_type: string };
-      if (store.activeProfileId) {
-        const type = { Note: 'note', ControlChange: 'cc', ProgramChange: 'pc' }[m.trigger_type];
-        const key = `${m.midi_channel}:${type}:${m.midi_note_or_cc}`;
-        store.profiles[store.activeProfileId].mappings[key] = m;
-      }
-      return null;
-    },
-    delete_mapping: (a) => {
-      for (const p of Object.values(store.profiles)) {
-        for (const [k, v] of Object.entries(p.mappings)) {
-          if ((v as { id: string }).id === a.mappingId) {
-            delete p.mappings[k];
-            break;
-          }
-        }
-      }
-      return null;
-    },
-    execute_action: () => null,
-    stop_midi: () => null,
-    get_cursor_position: () => [100, 200],
-    get_profile_load_errors: () => [],
-    check_profile_security: () => [],
-    import_profile: () => uuid(),
-    export_profile: () => null,
-    'plugin:dialog|open': () => '/mock/path/file.json',
-    'plugin:dialog|save': () => '/mock/path/export.json',
-    'plugin:opener|open_url': () => null,
-  };
-
-  (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
-    invoke(cmd: string, args: Record<string, unknown> = {}) {
-      return Promise.resolve().then(() => {
-        const h = handlers[cmd];
-        return h ? h(args) : null;
-      });
-    },
-    transformCallback(fn: (v: unknown) => void) { void fn; return 0; },
-    unregisterCallback() {},
-    convertFileSrc: (p: string) => p,
-    metadata: {
-      currentWindow: { label: 'main' },
-      currentWebview: { label: 'main', windowLabel: 'main' },
-    },
-  };
-}
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -617,10 +519,7 @@ test.describe('6 – MidiMonitor', () => {
     await expect(page.locator(tid('midi-no-events'))).toContainText(/Waiting for MIDI/i);
   });
 
-  test.skip('6.4 – Event row appears after a real MIDI event', async () => {
-    // Requires the Rust backend to emit a `midi-event` Tauri event.
-    // The mock does not synthesize events, so this test is intentionally skipped.
-  });
+  // Live MIDI events are covered in flows.spec.ts.
 });
 
 // ─── 7. Toasts ────────────────────────────────────────────────────────────────

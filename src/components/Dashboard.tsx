@@ -32,7 +32,8 @@ const Dashboard: FC = () => {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [appVersion, setAppVersion] = useState('');
   const [lastMidiEvent, setLastMidiEvent] = useState<MidiEvent | null>(null);
-  const [activeSourceKey, setActiveSourceKey] = useState<string | null>(null);
+  /** Mapping keys of the controls played in the last moment. A chord has several. */
+  const [activeSourceKeys, setActiveSourceKeys] = useState<ReadonlySet<string>>(new Set());
   /** What the open action editor maps, or null when it is closed. */
   const [selectedSource, setSelectedSource] = useState<MidiSource | null>(null);
   const [editingMapping, setEditingMapping] = useState<ActionMapping | null>(null);
@@ -41,19 +42,18 @@ const Dashboard: FC = () => {
   const lastMidiUpdateRef = useRef(0);
   const pendingMidiRef = useRef<MidiEvent | null>(null);
   const midiRafRef = useRef<number | null>(null);
-  const activeKeyTimerRef = useRef<number | null>(null);
+  const activeKeyTimersRef = useRef(new Map<string, number>());
 
-  const applyMidiEvent = useCallback((event: MidiEvent) => {
-    setLastMidiEvent(event);
+  const highlightSource = useCallback((event: MidiEvent) => {
     const key = eventToSourceKey(event);
-    if (key) {
-      setActiveSourceKey(key);
-      if (activeKeyTimerRef.current !== null) window.clearTimeout(activeKeyTimerRef.current);
-      activeKeyTimerRef.current = window.setTimeout(() => {
-        setActiveSourceKey(null);
-        activeKeyTimerRef.current = null;
-      }, 600);
-    }
+    if (!key) return;
+    const timers = activeKeyTimersRef.current;
+    window.clearTimeout(timers.get(key));
+    timers.set(key, window.setTimeout(() => {
+      timers.delete(key);
+      setActiveSourceKeys((keys) => new Set([...keys].filter((k) => k !== key)));
+    }, 600));
+    setActiveSourceKeys((keys) => (keys.has(key) ? keys : new Set(keys).add(key)));
   }, []);
 
   const throttledSetMidiEvent = useCallback((event: MidiEvent) => {
@@ -61,30 +61,34 @@ const Dashboard: FC = () => {
     pendingMidiRef.current = event;
     if (now - lastMidiUpdateRef.current >= 50) {
       lastMidiUpdateRef.current = now;
-      applyMidiEvent(event);
+      setLastMidiEvent(event);
       pendingMidiRef.current = null;
     } else if (!midiRafRef.current) {
       midiRafRef.current = requestAnimationFrame(() => {
         if (pendingMidiRef.current) {
-          applyMidiEvent(pendingMidiRef.current);
+          setLastMidiEvent(pendingMidiRef.current);
           lastMidiUpdateRef.current = Date.now();
           pendingMidiRef.current = null;
         }
         midiRafRef.current = null;
       });
     }
-  }, [applyMidiEvent]);
+  }, []);
 
   useEffect(() => {
+    const timers = activeKeyTimersRef.current;
     const unlisten = listen<MidiEvent>('midi-event', (event) => {
+      // Not throttled: the throttle drops events, which would skip notes in a chord.
+      highlightSource(event.payload);
       throttledSetMidiEvent(event.payload);
     });
     return () => {
       unlisten.then((fn) => fn());
       if (midiRafRef.current) cancelAnimationFrame(midiRafRef.current);
-      if (activeKeyTimerRef.current !== null) window.clearTimeout(activeKeyTimerRef.current);
+      timers.forEach((timer) => window.clearTimeout(timer));
+      timers.clear();
     };
-  }, [throttledSetMidiEvent]);
+  }, [highlightSource, throttledSetMidiEvent]);
 
   useEffect(() => {
     const unlisten = listen<string>('action-error', (event) => addToast(event.payload, 'error'));
@@ -326,7 +330,7 @@ const Dashboard: FC = () => {
 
             <MappingGrid
               profile={activeProfile}
-              activeSourceKey={activeSourceKey}
+              activeSourceKeys={activeSourceKeys}
               onCreateMapping={setSelectedSource}
               onEditMapping={handleEditMapping}
               onDeleteMapping={handleDeleteMapping}
