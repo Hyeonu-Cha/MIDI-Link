@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useActionForm } from './useActionForm';
-import { SystemCommandType, ScriptType } from '../types';
+import { SystemCommandType, ScriptType, TriggerType } from '../types';
 import type { ActionMapping } from '../types';
 
 describe('useActionForm', () => {
@@ -21,7 +21,6 @@ describe('useActionForm', () => {
       expect(formState.mouseButton).toBe('left');
       expect(formState.mouseX).toBe(0);
       expect(formState.mouseY).toBe(0);
-      expect(formState.isSelectingPoint).toBe(false);
       expect(formState.systemCommand).toBe(SystemCommandType.VolumeUp);
       expect(formState.macroSteps).toEqual([]);
       expect(formState.isMultiAction).toBe(false);
@@ -38,6 +37,7 @@ describe('useActionForm', () => {
         name: 'Ctrl+A',
         midi_channel: 0,
         midi_note_or_cc: 60,
+        trigger_type: TriggerType.Note,
         action: { KeyboardShortcut: { keys: ['a'], modifiers: ['ctrl'] } },
       };
       const { result } = renderHook(() => useActionForm(mapping));
@@ -53,6 +53,7 @@ describe('useActionForm', () => {
         name: 'Launch Notepad',
         midi_channel: 0,
         midi_note_or_cc: 61,
+        trigger_type: TriggerType.Note,
         action: { LaunchApplication: { path: 'C:\\notepad.exe', args: ['--new', 'file.txt'] } },
       };
       const { result } = renderHook(() => useActionForm(mapping));
@@ -67,6 +68,7 @@ describe('useActionForm', () => {
         name: 'Open Google',
         midi_channel: 0,
         midi_note_or_cc: 62,
+        trigger_type: TriggerType.Note,
         action: { OpenUrl: { url: 'https://google.com' } },
       };
       const { result } = renderHook(() => useActionForm(mapping));
@@ -80,6 +82,7 @@ describe('useActionForm', () => {
         name: 'Type Hello',
         midi_channel: 0,
         midi_note_or_cc: 63,
+        trigger_type: TriggerType.Note,
         action: { TypeText: { text: 'Hello World' } },
       };
       const { result } = renderHook(() => useActionForm(mapping));
@@ -93,6 +96,7 @@ describe('useActionForm', () => {
         name: 'Click Center',
         midi_channel: 0,
         midi_note_or_cc: 64,
+        trigger_type: TriggerType.Note,
         action: { MouseClick: { button: 'right', x: 500, y: 300 } },
       };
       const { result } = renderHook(() => useActionForm(mapping));
@@ -108,6 +112,7 @@ describe('useActionForm', () => {
         name: 'Mute',
         midi_channel: 0,
         midi_note_or_cc: 65,
+        trigger_type: TriggerType.Note,
         action: { SystemCommand: { command_type: SystemCommandType.Mute } },
       };
       const { result } = renderHook(() => useActionForm(mapping));
@@ -121,6 +126,7 @@ describe('useActionForm', () => {
         name: 'Run Script',
         midi_channel: 0,
         midi_note_or_cc: 66,
+        trigger_type: TriggerType.Note,
         action: { ScriptExecution: { script_type: ScriptType.Bash, content: 'echo hi' } },
       };
       const { result } = renderHook(() => useActionForm(mapping));
@@ -135,6 +141,7 @@ describe('useActionForm', () => {
         name: 'Macro',
         midi_channel: 0,
         midi_note_or_cc: 67,
+        trigger_type: TriggerType.Note,
         action: {
           MultiStepMacro: {
             steps: [
@@ -158,6 +165,7 @@ describe('useActionForm', () => {
         name: 'Single Macro',
         midi_channel: 0,
         midi_note_or_cc: 68,
+        trigger_type: TriggerType.Note,
         action: {
           MultiStepMacro: {
             steps: [
@@ -223,6 +231,19 @@ describe('useActionForm', () => {
     });
   });
 
+  it.each([
+    [{ MouseClick: { button: 'right', x: -5, y: 7 } }, { actionType: 'MouseClick', mouseButton: 'right', mouseX: -5, mouseY: 7 }],
+    [{ ScriptExecution: { script_type: ScriptType.Cmd, content: 'dir' } }, { actionType: 'ScriptExecution', scriptType: ScriptType.Cmd, scriptContent: 'dir' }],
+  ])('keeps the first macro step when it is %o', (action, expected) => {
+    const mapping: ActionMapping = {
+      id: 'm', name: 'Macro', midi_channel: 0, midi_note_or_cc: 1, trigger_type: TriggerType.Note,
+      action: { MultiStepMacro: { steps: [{ action, delay_ms: 0 }, { action: { TypeText: { text: 'x' } }, delay_ms: 5 }] } },
+    };
+    const { result } = renderHook(() => useActionForm(mapping));
+    expect(result.current.formState).toMatchObject({ ...expected, isMultiAction: true });
+    expect(result.current.formState.macroSteps).toHaveLength(1);
+  });
+
   describe('reset on null editingMapping', () => {
     it('resets form when editingMapping changes to null', () => {
       const mapping: ActionMapping = {
@@ -230,6 +251,7 @@ describe('useActionForm', () => {
         name: 'Existing',
         midi_channel: 0,
         midi_note_or_cc: 60,
+        trigger_type: TriggerType.Note,
         action: { OpenUrl: { url: 'https://existing.com' } },
       };
 

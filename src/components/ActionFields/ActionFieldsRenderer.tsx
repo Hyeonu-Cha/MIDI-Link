@@ -13,7 +13,6 @@ interface ActionFieldsRendererProps {
   formData: {
     keys: string[];
     modifiers: string[];
-    keyInput: string;
     appPath: string;
     appArgs: string;
     url: string;
@@ -21,7 +20,6 @@ interface ActionFieldsRendererProps {
     mouseButton: string;
     mouseX: number;
     mouseY: number;
-    isSelectingPoint: boolean;
     systemCommand: SystemCommandType;
     scriptType: ScriptType;
     scriptContent: string;
@@ -38,14 +36,9 @@ const ActionFieldsRenderer: FC<ActionFieldsRendererProps> = ({
   onUpdateField,
   onErrorClear,
 }) => {
-  const handleStartSelection = () => {
-    onUpdateField('isSelectingPoint', true);
-  };
-
   const handlePositionChange = (x: number, y: number) => {
     onUpdateField('mouseX', x);
     onUpdateField('mouseY', y);
-    onUpdateField('isSelectingPoint', false);
   };
 
   switch (actionType) {
@@ -54,11 +47,9 @@ const ActionFieldsRenderer: FC<ActionFieldsRendererProps> = ({
         <KeyboardShortcutEditor
           keys={formData.keys}
           modifiers={formData.modifiers}
-          keyInput={formData.keyInput}
           errors={errors}
           onKeysChange={(keys) => onUpdateField('keys', keys)}
           onModifiersChange={(modifiers) => onUpdateField('modifiers', modifiers)}
-          onKeyInputChange={(keyInput) => onUpdateField('keyInput', keyInput)}
           onErrorClear={onErrorClear}
         />
       );
@@ -101,12 +92,8 @@ const ActionFieldsRenderer: FC<ActionFieldsRendererProps> = ({
           mouseButton={formData.mouseButton}
           mouseX={formData.mouseX}
           mouseY={formData.mouseY}
-          isSelectingPoint={formData.isSelectingPoint}
-          errors={errors}
           onMouseButtonChange={(button) => onUpdateField('mouseButton', button)}
           onPositionChange={handlePositionChange}
-          onStartSelection={handleStartSelection}
-          onErrorClear={onErrorClear}
         />
       );
 

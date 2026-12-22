@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { invoke } from '@tauri-apps/api/core';
 import Dashboard from '../components/Dashboard';
 
@@ -17,11 +17,12 @@ const mockProfile = {
 const mockProfileWithMapping = {
   ...mockProfile,
   mappings: {
-    '0:60': {
-      id: 'profile-1_0:60',
+    '0:note:60': {
+      id: 'profile-1_0:note:60',
       name: 'Test Mapping',
       midi_channel: 0,
       midi_note_or_cc: 60,
+      trigger_type: 'Note',
       action: { TypeText: { text: 'Hello' } },
     },
   },
@@ -216,7 +217,7 @@ describe('Full Mapping Flow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
 
     await waitFor(() => {
-      expect(invoke).toHaveBeenCalledWith('delete_mapping', { mappingId: 'profile-1_0:60' });
+      expect(invoke).toHaveBeenCalledWith('delete_mapping', { mappingId: 'profile-1_0:note:60' });
       expect(deleteCount).toBe(1);
     });
   });
@@ -246,5 +247,92 @@ describe('Full Mapping Flow', () => {
     await waitFor(() => {
       expect(screen.getByTitle('Disable MIDI')).toBeInTheDocument();
     });
+  });
+
+  /** Renders with a backend that has one mapping; `overrides` replaces single commands. */
+  function renderWithMapping(overrides: Record<string, () => unknown> = {}) {
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (overrides[cmd]) return overrides[cmd]();
+      switch (cmd) {
+        case 'initialize_midi': return ['Device 1'];
+        case 'get_profiles': return [mockProfileWithMapping];
+        case 'get_active_profile': return mockProfileWithMapping;
+        case 'create_profile': return 'profile-2';
+        default: return null;
+      }
+    });
+    render(<Dashboard />);
+  }
+  const callsTo = (cmd: string) => vi.mocked(invoke).mock.calls.filter(([name]) => name === cmd);
+
+  it('loads profiles even when MIDI fails', async () => {
+    renderWithMapping({ initialize_midi: () => { throw new Error('port in use'); } });
+    expect(await screen.findByText('Test Mapping')).toBeInTheDocument();
+    expect(await screen.findByText(/port in use/)).toBeInTheDocument();
+  });
+
+  it('does not restart MIDI when a profile is created', async () => {
+    renderWithMapping();
+    await screen.findByText('Test Mapping');
+    fireEvent.click(screen.getByText('Profile Select'));
+    fireEvent.click(screen.getByTestId('create-profile-btn'));
+    fireEvent.change(screen.getByTestId('profile-name-input'), { target: { value: 'New' } });
+    fireEvent.click(screen.getByTestId('profile-create-submit'));
+    await waitFor(() => expect(callsTo('get_profiles')).toHaveLength(2));
+    expect(invoke).toHaveBeenCalledWith('set_active_profile', { profileId: 'profile-2' });
+    expect(callsTo('initialize_midi')).toHaveLength(1);
+  });
+
+  it('turning MIDI off closes the ports', async () => {
+    renderWithMapping();
+    fireEvent.click(await screen.findByTitle('Disable MIDI'));
+    expect(await screen.findByTitle('Enable MIDI')).toBeInTheDocument();
+    expect(callsTo('stop_midi')).toHaveLength(1);
+  });
+
+  it('editing overwrites the mapping without deleting it first', async () => {
+    renderWithMapping();
+    fireEvent.click(await screen.findByText('Test Mapping'));
+    fireEvent.change(screen.getByTestId('mapping-name-input'), { target: { value: 'Renamed' } });
+    fireEvent.click(screen.getByTestId('action-editor-save-btn'));
+    await waitFor(() => expect(callsTo('add_mapping_to_profile')).toHaveLength(1));
+    expect(callsTo('add_mapping_to_profile')[0][1]).toMatchObject({
+      mapping: { name: 'Renamed', midi_channel: 0, midi_note_or_cc: 60, trigger_type: 'Note' },
+    });
+    expect(callsTo('delete_mapping')).toHaveLength(0);
+  });
+
+  it('separates notes from CCs and rejects out-of-range input', async () => {
+    renderWithMapping();
+    fireEvent.click(await screen.findByText('Add Mapping'));
+    const assign = () => fireEvent.click(screen.getByTestId('midi-selector-assign'));
+
+    assign(); // CH 1 note 60 is taken
+    expect(screen.getByTestId('midi-selector-error')).toHaveTextContent('already used by "Test Mapping"');
+
+    fireEvent.change(screen.getByTestId('midi-channel-input'), { target: { value: '17' } });
+    assign();
+    expect(screen.getByTestId('midi-selector-error')).toHaveTextContent('between 1 and 16');
+
+    fireEvent.change(screen.getByTestId('midi-channel-input'), { target: { value: '1' } });
+    fireEvent.change(screen.getByTestId('midi-trigger-select'), { target: { value: 'ControlChange' } });
+    assign();
+    expect(screen.getByTestId('action-editor-modal')).toHaveTextContent('CH 01 : CC 60');
+  });
+
+  it('captures the native cursor position for mouse clicks', async () => {
+    renderWithMapping({ get_cursor_position: () => [2500, -40] });
+    fireEvent.click(await screen.findByText('Test Mapping'));
+    fireEvent.change(screen.getByTestId('action-type-select'), { target: { value: 'MouseClick' } });
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByText('Pick Point on Screen'));
+      for (let i = 0; i < 3; i++) await act(() => vi.advanceTimersByTimeAsync(1000));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(screen.getByDisplayValue('2500')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('-40')).toBeInTheDocument();
+    expect(screen.getByText('Pick Point on Screen')).toBeInTheDocument();
   });
 });

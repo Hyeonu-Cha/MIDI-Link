@@ -13,11 +13,20 @@ export const midiApi = {
   async reconnectMidi(): Promise<string[]> {
     return await invoke('reconnect_midi');
   },
+
+  async stopMidi(): Promise<void> {
+    return await invoke('stop_midi');
+  },
 };
 
 export const actionApi = {
   async executeAction(action: Action): Promise<void> {
     return await invoke('execute_action', { action });
+  },
+
+  /** Absolute screen position, in the coordinates mouse click actions use. */
+  async getCursorPosition(): Promise<[number, number]> {
+    return await invoke('get_cursor_position');
   },
 };
 
@@ -28,6 +37,11 @@ export const profileApi = {
 
   async getProfiles(): Promise<Profile[]> {
     return await invoke('get_profiles');
+  },
+
+  /** Problems found while loading saved profiles at startup. */
+  async getProfileLoadErrors(): Promise<string[]> {
+    return await invoke('get_profile_load_errors');
   },
 
   async setActiveProfile(profileId: string): Promise<void> {

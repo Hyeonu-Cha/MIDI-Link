@@ -5,14 +5,16 @@ import { profileApi } from '../services/api';
 interface ProfileSelectorProps {
   profiles: Profile[];
   activeProfile: Profile | null;
-  onProfileChange: (profileId: string) => void;
-  onProfileDeleted?: () => void;
+  onProfileChange: (profileId: string) => Promise<void>;
+  /** A profile was created or deleted. */
+  onProfilesChanged: () => Promise<void>;
 }
 
-const ProfileSelector: FC<ProfileSelectorProps> = ({ profiles, activeProfile, onProfileChange, onProfileDeleted }) => {
+const ProfileSelector: FC<ProfileSelectorProps> = ({ profiles, activeProfile, onProfileChange, onProfilesChanged }) => {
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [newProfileName, setNewProfileName] = useState('');
   const [newProfileDescription, setNewProfileDescription] = useState('');
+  const [createError, setCreateError] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteError, setDeleteError] = useState('');
 
@@ -21,13 +23,15 @@ const ProfileSelector: FC<ProfileSelectorProps> = ({ profiles, activeProfile, on
     if (!newProfileName.trim()) return;
     try {
       const profileId = await profileApi.createProfile(newProfileName.trim(), newProfileDescription.trim() || undefined);
-      onProfileChange(profileId);
+      await onProfileChange(profileId);
+      await onProfilesChanged();
       setNewProfileName('');
       setNewProfileDescription('');
+      setCreateError('');
       setShowCreateForm(false);
-      onProfileDeleted?.();
     } catch (error) {
       console.error('Failed to create profile:', error);
+      setCreateError('Failed to create profile: ' + error);
     }
   };
 
@@ -37,7 +41,7 @@ const ProfileSelector: FC<ProfileSelectorProps> = ({ profiles, activeProfile, on
       await profileApi.deleteProfile(activeProfile.id);
       setShowDeleteConfirm(false);
       setDeleteError('');
-      onProfileDeleted?.();
+      await onProfilesChanged();
     } catch (error) {
       console.error('Failed to delete profile:', error);
       setDeleteError('Failed to delete profile: ' + error);
@@ -120,6 +124,7 @@ const ProfileSelector: FC<ProfileSelectorProps> = ({ profiles, activeProfile, on
                   className="w-full bg-transparent border-b border-primary/20 text-on-surface text-sm px-0 py-1 outline-none placeholder:text-on-surface-variant/40 resize-none"
                 />
               </div>
+              {createError && <p className="text-xs text-error">{createError}</p>}
               <div className="flex gap-3 justify-end pt-2">
                 <button data-testid="profile-create-cancel" type="button" onClick={() => setShowCreateForm(false)} className="font-mono text-[10px] font-bold uppercase tracking-widest text-on-surface-variant hover:text-on-surface transition-colors">Cancel</button>
                 <button data-testid="profile-create-submit" type="submit" className="glow-button px-6 py-2 rounded-lg bg-gradient-to-r from-primary-container to-surface-tint text-on-primary-container font-bold text-sm hover:scale-105 active:scale-95 transition-all">Create</button>

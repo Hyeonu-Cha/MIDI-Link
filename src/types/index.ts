@@ -16,11 +16,18 @@ export enum MidiMessageType {
   Unknown = "Unknown",
 }
 
+export enum TriggerType {
+  Note = "Note",
+  ControlChange = "ControlChange",
+  ProgramChange = "ProgramChange",
+}
+
 export interface ActionMapping {
   id: string;
   name: string;
   midi_channel: number;
   midi_note_or_cc: number;
+  trigger_type: TriggerType;
   action: Action;
 }
 

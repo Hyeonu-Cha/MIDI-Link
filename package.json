@@ -1,7 +1,7 @@
 {
   "name": "midi-link",
   "productName": "MIDI-Link",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Transform MIDI controllers into powerful desktop automation tools",
   "author": "MIDI-Link",
   "license": "MIT",

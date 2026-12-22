@@ -70,13 +70,16 @@ function tauriMock() {
     },
     delete_profile: (a) => {
       delete store.profiles[a.profileId as string];
-      if (store.activeProfileId === a.profileId) store.activeProfileId = null;
+      if (store.activeProfileId === a.profileId) {
+        store.activeProfileId = Object.keys(store.profiles)[0] ?? null;
+      }
       return null;
     },
     add_mapping_to_profile: (a) => {
-      const m = a.mapping as { id: string; midi_channel: number; midi_note_or_cc: number };
+      const m = a.mapping as { id: string; midi_channel: number; midi_note_or_cc: number; trigger_type: string };
       if (store.activeProfileId) {
-        const key = `${m.midi_channel}:${m.midi_note_or_cc}`;
+        const type = { Note: 'note', ControlChange: 'cc', ProgramChange: 'pc' }[m.trigger_type];
+        const key = `${m.midi_channel}:${type}:${m.midi_note_or_cc}`;
         store.profiles[store.activeProfileId].mappings[key] = m;
       }
       return null;
@@ -93,6 +96,9 @@ function tauriMock() {
       return null;
     },
     execute_action: () => null,
+    stop_midi: () => null,
+    get_cursor_position: () => [100, 200],
+    get_profile_load_errors: () => [],
     check_profile_security: () => [],
     import_profile: () => uuid(),
     export_profile: () => null,
@@ -721,6 +727,19 @@ test.describe('9 – DOM contracts', () => {
   test('9.5 – modifier-checkboxes group exists when KeyboardShortcut is active', async ({ page }) => {
     await page.locator(tid('action-type-select')).selectOption('KeyboardShortcut');
     await expect(page.locator(tid('modifier-checkboxes')).first()).toBeVisible();
+  });
+
+  test('9.7 – Capture focuses the input, takes Space, and can be cancelled', async ({ page }) => {
+    const capture = page.getByTitle('Press a key to capture it');
+    await capture.click();
+    await page.keyboard.press('Space');
+    await expect(page.getByRole('button', { name: 'Remove key space' })).toBeVisible();
+    await expect(capture).toHaveAttribute('aria-pressed', 'false');
+
+    await capture.click();
+    await expect(capture).toHaveAttribute('aria-pressed', 'true');
+    await capture.click();
+    await expect(capture).toHaveAttribute('aria-pressed', 'false');
   });
 
   test('9.6 – form-row uses grid layout', async ({ page }) => {

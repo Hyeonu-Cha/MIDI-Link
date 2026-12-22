@@ -34,8 +34,9 @@ impl AppDetector {
 
     #[cfg(target_os = "windows")]
     fn get_active_app_windows(&self) -> Result<ActiveApp, Box<dyn std::error::Error>> {
-        let output = Command::new("powershell")
-            .args(&[
+        let mut command = Command::new("powershell");
+        command.args([
+                "-NoProfile",
                 "-Command",
                 r#"
                 Add-Type @"
@@ -55,10 +56,10 @@ impl AppDetector {
 "@
                 $hwnd = [Win32]::GetForegroundWindow()
                 $title = New-Object System.Text.StringBuilder 256
-                [Win32]::GetWindowText($hwnd, $title, $title.Capacity)
+                [Win32]::GetWindowText($hwnd, $title, $title.Capacity) | Out-Null
                 
                 $processId = 0
-                [Win32]::GetWindowThreadProcessId($hwnd, [ref]$processId)
+                [Win32]::GetWindowThreadProcessId($hwnd, [ref]$processId) | Out-Null
                 $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
                 
                 if ($process) {
@@ -67,11 +68,12 @@ impl AppDetector {
                     Write-Output "Unknown|Unknown|$($title.ToString())"
                 }
                 "#,
-            ])
-            .output()?;
+            ]);
+        // A console window would steal focus and be detected as the active app
+        let output = crate::actions::hide_console(&mut command).output()?;
 
         let output_str = String::from_utf8_lossy(&output.stdout);
-        let parts: Vec<&str> = output_str.trim().split('|').collect();
+        let parts: Vec<&str> = output_str.trim().splitn(3, '|').collect();
 
         if parts.len() >= 3 {
             Ok(ActiveApp {
@@ -108,7 +110,7 @@ impl AppDetector {
             .output()?;
 
         let output_str = String::from_utf8_lossy(&output.stdout);
-        let parts: Vec<&str> = output_str.trim().split('|').collect();
+        let parts: Vec<&str> = output_str.trim().splitn(3, '|').collect();
 
         if parts.len() >= 3 {
             Ok(ActiveApp {
@@ -151,15 +153,9 @@ impl AppDetector {
 
             // Get executable path
             let exe_path = format!("/proc/{}/exe", pid);
-            let exe_output = Command::new("readlink")
-                .args(&["-f", &exe_path])
-                .output()
-                .unwrap_or_else(|_| std::process::Output {
-                    status: std::process::ExitStatus::from_raw(1),
-                    stdout: process_name.as_bytes().to_vec(),
-                    stderr: Vec::new(),
-                });
-            let executable = String::from_utf8_lossy(&exe_output.stdout).trim().to_string();
+            let executable = std::fs::read_link(&exe_path)
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or_else(|_| process_name.clone());
 
             Ok(ActiveApp {
                 name: process_name,

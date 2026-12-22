@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use midir::{MidiInput, MidiInputConnection, Ignore};
+use log::warn;
+use midir::{MidiInput, MidiInputConnection, MidiInputPort, Ignore};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MidiEvent {
@@ -21,6 +23,63 @@ pub enum MidiMessageType {
     ControlChange,
     ProgramChange,
     Unknown,
+}
+
+/// The kind of MIDI message a mapping reacts to. Notes, CCs and programs share
+/// the same 0-127 number range, so the number alone is ambiguous.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TriggerType {
+    #[default]
+    Note,
+    ControlChange,
+    ProgramChange,
+}
+
+impl TriggerType {
+    pub fn key(self) -> &'static str {
+        match self {
+            TriggerType::Note => "note",
+            TriggerType::ControlChange => "cc",
+            TriggerType::ProgramChange => "pc",
+        }
+    }
+}
+
+/// Key of a mapping inside a profile, e.g. `0:note:60`.
+pub fn mapping_key(channel: u8, trigger: TriggerType, number: u8) -> String {
+    format!("{}:{}:{}", channel, trigger.key(), number)
+}
+
+/// Decides which MIDI events count as a "press".
+#[derive(Default)]
+pub struct TriggerDetector {
+    /// CCs currently at or above the threshold: (device, channel, controller).
+    held_ccs: HashSet<(String, u8, u8)>,
+}
+
+impl TriggerDetector {
+    /// Returns the mapping key to trigger, if any. Notes fire on NoteOn. A CC fires
+    /// once when it rises to 64 or more, and re-arms when it drops below, so
+    /// buttons fire once per press and turning a knob does not fire on every step.
+    pub fn detect(&mut self, event: &MidiEvent) -> Option<String> {
+        let trigger = match event.message_type {
+            MidiMessageType::NoteOn => TriggerType::Note,
+            MidiMessageType::ProgramChange => TriggerType::ProgramChange,
+            MidiMessageType::ControlChange => {
+                let cc = (event.device_name.clone(), event.channel, event.data1);
+                if event.data2 < 64 {
+                    self.held_ccs.remove(&cc);
+                    return None;
+                }
+                if !self.held_ccs.insert(cc) {
+                    return None;
+                }
+                TriggerType::ControlChange
+            }
+            MidiMessageType::NoteOff | MidiMessageType::Unknown => return None,
+        };
+        Some(mapping_key(event.channel, trigger, event.data1))
+    }
 }
 
 pub struct MidiHandler {
@@ -58,35 +117,57 @@ impl MidiHandler {
         Ok(device_names)
     }
 
-    pub fn start_listening(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let ports = self.input.ports();
+    /// Connects to every available port and returns the names of the connected ones.
+    /// A port that cannot be opened (e.g. in use by a DAW) is skipped; it is only an
+    /// error when there are ports but none could be opened.
+    pub fn start_listening(&mut self) -> Result<Vec<String>, Box<dyn std::error::Error>> {
         let sender = self.event_sender.take()
             .ok_or("MIDI listener already started — cannot start listening twice")?;
+        let mut connected = Vec::new();
+        let mut last_error = None;
 
-        for (i, port) in ports.iter().enumerate() {
-            let port_name = self.input.port_name(port)?;
-            let sender_clone = sender.clone();
-            let device_name = port_name.clone();
-
-            // Create a new MidiInput for each connection
-            let mut midi_in = MidiInput::new(&format!("MIDI-Link Input {}", i))?;
-            midi_in.ignore(Ignore::None);
-
-            let conn = midi_in.connect(
-                port,
-                &format!("midi-link-input-{}", i),
-                move |timestamp, message, _| {
-                    if let Some(midi_event) = parse_midi_message(&device_name, timestamp, message) {
-                        let _ = sender_clone.send(midi_event);
-                    }
-                },
-                (),
-            )?;
-
-            self.connections.push(conn);
+        for (i, port) in self.input.ports().iter().enumerate() {
+            match self.connect_port(i, port, sender.clone()) {
+                Ok((name, connection)) => {
+                    self.connections.push(connection);
+                    connected.push(name);
+                }
+                Err(e) => {
+                    warn!("Skipping MIDI port {}: {}", i, e);
+                    last_error = Some(e);
+                }
+            }
         }
 
-        Ok(())
+        match last_error {
+            Some(e) if connected.is_empty() => Err(e),
+            _ => Ok(connected),
+        }
+    }
+
+    fn connect_port(
+        &self,
+        index: usize,
+        port: &MidiInputPort,
+        sender: Sender<MidiEvent>,
+    ) -> Result<(String, MidiInputConnection<()>), Box<dyn std::error::Error>> {
+        let name = self.input.port_name(port)?;
+        let device_name = name.clone();
+
+        // Each connection needs its own MidiInput
+        let mut midi_in = MidiInput::new(&format!("MIDI-Link Input {}", index))?;
+        midi_in.ignore(Ignore::None);
+        let connection = midi_in.connect(
+            port,
+            &format!("midi-link-input-{}", index),
+            move |timestamp, message, _| {
+                if let Some(midi_event) = parse_midi_message(&device_name, timestamp, message) {
+                    let _ = sender.send(midi_event);
+                }
+            },
+            (),
+        ).map_err(|e| format!("{}: {}", name, e))?;
+        Ok((name, connection))
     }
 
     pub fn get_event_receiver(&self) -> Arc<Mutex<Option<Receiver<MidiEvent>>>> {
@@ -94,7 +175,7 @@ impl MidiHandler {
     }
 }
 
-fn parse_midi_message(device_name: &str, timestamp: u64, message: &[u8]) -> Option<MidiEvent> {
+pub(crate) fn parse_midi_message(device_name: &str, timestamp: u64, message: &[u8]) -> Option<MidiEvent> {
     if message.is_empty() {
         return None;
     }
@@ -220,5 +301,34 @@ mod tests {
             let event = parse_midi_message("dev", 0, &[0x90 | ch, 60, 100]).unwrap();
             assert_eq!(event.channel, ch);
         }
+    }
+
+    fn detect(detector: &mut TriggerDetector, message: &[u8]) -> Option<String> {
+        detector.detect(&parse_midi_message("dev", 0, message).unwrap())
+    }
+
+    #[test]
+    fn note_fires_on_press_only() {
+        let mut d = TriggerDetector::default();
+        assert_eq!(detect(&mut d, &[0x90, 60, 100]).as_deref(), Some("0:note:60"));
+        assert_eq!(detect(&mut d, &[0x90, 60, 0]), None);
+        assert_eq!(detect(&mut d, &[0x80, 60, 64]), None);
+    }
+
+    #[test]
+    fn cc_fires_once_per_rise_and_does_not_collide_with_note() {
+        let mut d = TriggerDetector::default();
+        assert_eq!(detect(&mut d, &[0xB2, 60, 63]), None);
+        assert_eq!(detect(&mut d, &[0xB2, 60, 64]).as_deref(), Some("2:cc:60"));
+        assert_eq!(detect(&mut d, &[0xB2, 60, 127]), None);
+        assert_eq!(detect(&mut d, &[0xB2, 60, 0]), None);
+        assert_eq!(detect(&mut d, &[0xB2, 60, 127]).as_deref(), Some("2:cc:60"));
+    }
+
+    #[test]
+    fn program_change_fires_and_clock_does_not() {
+        let mut d = TriggerDetector::default();
+        assert_eq!(detect(&mut d, &[0xC0, 5]).as_deref(), Some("0:pc:5"));
+        assert_eq!(detect(&mut d, &[0xF8]), None);
     }
 }
