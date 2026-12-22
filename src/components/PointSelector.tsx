@@ -34,13 +34,17 @@ const PointSelector: FC<PointSelectorProps> = ({ mouseX, mouseY, onPositionChang
       if (!cancelled) setSecondsLeft(null);
     }, 1000);
     const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSecondsLeft(null);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setSecondsLeft(null);
+      }
     };
-    document.addEventListener('keydown', handleEscape);
+    document.addEventListener('keydown', handleEscape, true);
     return () => {
       cancelled = true;
       clearTimeout(timer);
-      document.removeEventListener('keydown', handleEscape);
+      document.removeEventListener('keydown', handleEscape, true);
     };
     // The countdown must not restart when the parent re-renders.
     // eslint-disable-next-line react-hooks/exhaustive-deps

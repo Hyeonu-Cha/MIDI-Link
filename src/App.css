@@ -1,89 +1,80 @@
-/* Hallmark · shape: app screen · genre: modern-minimal · theme: Console (by request) · redesign: full
- * nav: 56px top bar and 256px left hardware bench (drawer under 768px) · signature: live-reactive patchbay grid and tabular MIDI monitor · states: empty, connected, offline, active-signal, validation-error · console: graphite
- * axes: dark/grotesk-sans/chromatic-amber · posture: restrained · contrast: pass · v2.0.0 */
-/* Hallmark · dismissed 49 · Add Mapping cell contains an icon, title, and short subtitle stacked vertically */
-/* Hallmark · pre-emit critique: P5 H5 E4 S5 R5 V4 · weakest: E, form field heights and focus rings unified across seven action editors with one shared field-input recipe */
-/* Hallmark · dropped "SIGNAL ENGINE // MAPPING_v2.0" · 54 and 67 name the decorative sci-fi eyebrow */
-/* Hallmark · dropped "Pro Studio" · unprompted sub-brand removed */
-/* Hallmark · dropped "Signal Routing" · 54 names the eyebrow above Assign MIDI Source */
-/* Hallmark · dropped hardcoded waveform bars and fake mapping progress bars · 46a and 80 name decorative fake telemetry */
-/* Hallmark · reworded "PURGE_MAPPING" to "Delete mapping" · plain tool-grade operator label */
-/* Hallmark · reworded "Studio Dashboard" to active profile name · reflects real data instead of generic label */
 @import "./styles/tokens.css";
 @import "./styles/base.css" layer(base);
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-.material-symbols-outlined {
-  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-  user-select: none;
-  flex-shrink: 0;
-}
+@layer components {
+  .material-symbols-outlined {
+    font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    user-select: none;
+    flex-shrink: 0;
+  }
 
-.measured {
-  font-family: var(--font-outlier);
-  font-variant-numeric: tabular-nums slashed-zero;
-}
+  .measured {
+    font-family: var(--font-outlier);
+    font-variant-numeric: tabular-nums slashed-zero;
+  }
 
-.patchbay-grid {
-  display: grid;
-  gap: var(--rule-hair);
-  background-color: var(--color-rule);
-  border: var(--rule-hair) solid var(--color-rule);
-  border-radius: var(--radius-card);
-  overflow: hidden;
-}
+  .patchbay-grid {
+    display: grid;
+    gap: var(--rule-hair);
+    background-color: var(--color-rule);
+    border: var(--rule-hair) solid var(--color-rule);
+    border-radius: var(--radius-card);
+    overflow: hidden;
+  }
 
-.field-input {
-  width: 100%;
-  min-height: 36px;
-  padding: var(--space-xs) var(--space-sm);
-  background-color: var(--color-paper-3);
-  color: var(--color-ink);
-  border: var(--rule-hair) solid var(--color-rule-2);
-  border-radius: var(--radius-pill);
-  font-size: var(--text-sm);
-  line-height: 1.4;
-  transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out);
-}
+  .field-input {
+    width: 100%;
+    min-height: 36px;
+    padding: var(--space-xs) var(--space-sm);
+    background-color: var(--color-paper-3);
+    color: var(--color-ink);
+    border: var(--rule-hair) solid var(--color-rule-2);
+    border-radius: var(--radius-pill);
+    font-size: var(--text-sm);
+    line-height: 1.4;
+    transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out);
+  }
 
-.field-input::placeholder {
-  color: var(--color-muted);
-}
+  .field-input::placeholder {
+    color: var(--color-muted);
+  }
 
-.field-input:hover:not(:disabled) {
-  border-color: var(--color-muted);
-}
+  .field-input:hover:not(:disabled) {
+    border-color: var(--color-muted);
+  }
 
-.field-input:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: -2px;
-  border-color: var(--color-focus);
-}
+  .field-input:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: -2px;
+    border-color: var(--color-focus);
+  }
 
-.field-input:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
+  .field-input:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
 
-.field-input[aria-invalid="true"] {
-  border-color: var(--color-bad);
-}
+  .field-input[aria-invalid="true"] {
+    border-color: var(--color-bad);
+  }
 
-textarea.field-input {
-  min-height: 76px;
-  resize: vertical;
-}
+  textarea.field-input {
+    min-height: 76px;
+    resize: vertical;
+  }
 
-select.field-input {
-  appearance: none;
-  padding-right: 32px;
-  cursor: pointer;
+  select.field-input {
+    appearance: none;
+    padding-right: 32px;
+    cursor: pointer;
+  }
 }
 
 select option,

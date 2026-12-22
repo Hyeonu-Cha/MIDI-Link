@@ -15,6 +15,7 @@ function eventToSourceKey(event: MidiEvent): string | null {
     case MidiMessageType.NoteOn:
       return mappingKey({ channel: event.channel, trigger: TriggerType.Note, number: event.data1 });
     case MidiMessageType.ControlChange:
+      if (event.data2 < 64) return null;
       return mappingKey({ channel: event.channel, trigger: TriggerType.ControlChange, number: event.data1 });
     case MidiMessageType.ProgramChange:
       return mappingKey({ channel: event.channel, trigger: TriggerType.ProgramChange, number: event.data1 });
@@ -36,7 +37,6 @@ const Dashboard: FC = () => {
   const [selectedSource, setSelectedSource] = useState<MidiSource | null>(null);
   const [editingMapping, setEditingMapping] = useState<ActionMapping | null>(null);
   const [triggerMidiSelector, setTriggerMidiSelector] = useState(false);
-  const [mobileBenchOpen, setMobileBenchOpen] = useState(false);
   const { toasts, addToast, dismissToast } = useToast();
   const lastMidiUpdateRef = useRef(0);
   const pendingMidiRef = useRef<MidiEvent | null>(null);
@@ -90,15 +90,6 @@ const Dashboard: FC = () => {
     const unlisten = listen<string>('action-error', (event) => addToast(event.payload, 'error'));
     return () => { unlisten.then((fn) => fn()); };
   }, [addToast]);
-
-  useEffect(() => {
-    if (!mobileBenchOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMobileBenchOpen(false);
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [mobileBenchOpen]);
 
   const refreshProfiles = async () => {
     try {
@@ -210,65 +201,12 @@ const Dashboard: FC = () => {
         ? 'MIDI connected'
         : 'No MIDI device';
 
-  const benchSections = (
-    <>
-      <div className="p-4 space-y-3">
-        <h2 className="text-xs font-medium text-muted">Profile Select</h2>
-        <ProfileSelector
-          profiles={profiles}
-          activeProfile={activeProfile}
-          onProfileChange={handleProfileChange}
-          onProfilesChanged={refreshProfiles}
-        />
-      </div>
-
-      <div className="mt-auto border-t border-rule p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-muted">Hardware</span>
-          <button
-            data-testid="reconnect-btn"
-            type="button"
-            className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-control border border-rule-2 bg-paper-2 text-ink-2 hover:text-ink hover:border-muted text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-55 disabled:cursor-not-allowed"
-            onClick={handleReconnectMidi}
-            disabled={midiReconnecting}
-          >
-            <span className={`material-symbols-outlined text-sm ${midiReconnecting ? 'animate-spin' : ''}`} aria-hidden="true">refresh</span>
-            <span>{midiReconnecting ? 'Reconnecting…' : 'Reconnect'}</span>
-          </button>
-        </div>
-
-        <div className="rounded-panel border border-rule bg-paper-3 p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-muted">Live MIDI</span>
-            {lastMidiEvent && (
-              <span className="measured text-xs text-cool">
-                Ch {String(lastMidiEvent.channel + 1).padStart(2, '0')}
-              </span>
-            )}
-          </div>
-          <MidiMonitor lastEvent={lastMidiEvent} />
-        </div>
-      </div>
-    </>
-  );
-
   return (
     <div data-testid="dashboard" className="bg-paper text-ink font-sans overflow-hidden h-screen flex flex-col">
 
       {/* Top Utility Bar */}
       <header data-testid="dashboard-header" className="flex justify-between items-center w-full px-4 md:px-6 h-14 bg-paper-2 border-b border-rule flex-shrink-0 gap-4">
         <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            aria-label="Toggle hardware panel"
-            aria-expanded={mobileBenchOpen}
-            className="md:hidden h-9 w-9 inline-flex items-center justify-center rounded-control border border-rule-2 text-ink-2 hover:text-ink hover:border-muted transition-colors"
-            onClick={() => setMobileBenchOpen((open) => !open)}
-          >
-            <span className="material-symbols-outlined text-lg" aria-hidden="true">
-              {mobileBenchOpen ? 'close' : 'tune'}
-            </span>
-          </button>
           <h1 data-testid="app-title" className="text-base font-medium tracking-tight text-ink whitespace-nowrap">MIDI-Link</h1>
           {appVersion && (
             <span data-testid="version-display" className="measured text-xs text-muted whitespace-nowrap">
@@ -317,59 +255,44 @@ const Dashboard: FC = () => {
 
         {/* Persistent Hardware & Profile Bench (md+) */}
         <aside data-testid="left-panel" className="hidden md:flex flex-col h-full w-64 bg-paper-2 border-r border-rule flex-shrink-0 overflow-y-auto">
-          {benchSections}
-        </aside>
+          <div className="p-4 space-y-3">
+            <h2 className="text-xs font-medium text-muted">Profile Select</h2>
+            <ProfileSelector
+              profiles={profiles}
+              activeProfile={activeProfile}
+              onProfileChange={handleProfileChange}
+              onProfilesChanged={refreshProfiles}
+            />
+          </div>
 
-        {/* Slide-over Bench Drawer (< md) */}
-        {mobileBenchOpen && (
-          <div className="md:hidden fixed inset-0 z-40 flex bg-scrim" onClick={() => setMobileBenchOpen(false)}>
-            <div
-              className="flex flex-col h-full w-72 max-w-[85vw] bg-paper-2 border-r border-rule overflow-y-auto"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-center justify-between px-4 h-14 border-b border-rule flex-shrink-0">
-                <span className="text-sm font-medium text-ink">Hardware & profiles</span>
-                <button
-                  type="button"
-                  aria-label="Close hardware panel"
-                  className="h-8 w-8 inline-flex items-center justify-center rounded-control text-muted hover:text-ink transition-colors"
-                  onClick={() => setMobileBenchOpen(false)}
-                >
-                  <span className="material-symbols-outlined text-lg" aria-hidden="true">close</span>
-                </button>
+          <div className="mt-auto border-t border-rule p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-muted">Hardware</span>
+              <button
+                data-testid="reconnect-btn"
+                type="button"
+                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-control border border-rule-2 bg-paper-2 text-ink-2 hover:text-ink hover:border-muted text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-55 disabled:cursor-not-allowed"
+                onClick={handleReconnectMidi}
+                disabled={midiReconnecting}
+              >
+                <span className={`material-symbols-outlined text-sm ${midiReconnecting ? 'animate-spin' : ''}`} aria-hidden="true">refresh</span>
+                <span>{midiReconnecting ? 'Reconnecting…' : 'Reconnect'}</span>
+              </button>
+            </div>
+
+            <div data-testid="midi-monitor" className="rounded-panel border border-rule bg-paper-3 p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-muted">Live MIDI</span>
+                {lastMidiEvent && (
+                  <span className="measured text-xs text-cool">
+                    Ch {String(lastMidiEvent.channel + 1).padStart(2, '0')}
+                  </span>
+                )}
               </div>
-              <div className="flex flex-col flex-1">
-                <div className="p-4 space-y-3">
-                  <h2 className="text-xs font-medium text-muted">Profile Select</h2>
-                  <ProfileSelector
-                    profiles={profiles}
-                    activeProfile={activeProfile}
-                    onProfileChange={handleProfileChange}
-                    onProfilesChanged={refreshProfiles}
-                  />
-                </div>
-                <div className="mt-auto border-t border-rule p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-muted">Hardware</span>
-                    <button
-                      type="button"
-                      className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-control border border-rule-2 bg-paper-2 text-ink-2 hover:text-ink text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-55 disabled:cursor-not-allowed"
-                      onClick={handleReconnectMidi}
-                      disabled={midiReconnecting}
-                    >
-                      <span className={`material-symbols-outlined text-sm ${midiReconnecting ? 'animate-spin' : ''}`} aria-hidden="true">refresh</span>
-                      <span>{midiReconnecting ? 'Reconnecting…' : 'Reconnect'}</span>
-                    </button>
-                  </div>
-                  <div className="rounded-panel border border-rule bg-paper-3 p-3.5 space-y-2.5">
-                    <span className="text-xs font-medium text-muted block">Live MIDI</span>
-                    <MidiMonitor lastEvent={lastMidiEvent} />
-                  </div>
-                </div>
-              </div>
+              <MidiMonitor lastEvent={lastMidiEvent} />
             </div>
           </div>
-        )}
+        </aside>
 
         {/* Main Patchbay Workspace */}
         <main data-testid="main-panel" className="flex-1 overflow-y-auto bg-paper p-6 lg:p-8">

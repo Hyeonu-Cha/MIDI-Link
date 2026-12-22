@@ -1,6 +1,7 @@
-import { FC, useEffect, useState } from 'react';
+import { FC, useEffect, useRef, useState } from 'react';
 import { Profile } from '../types';
 import { profileApi } from '../services/api';
+import { useModalFocus } from '../hooks/useModalFocus';
 
 interface ProfileSelectorProps {
   profiles: Profile[];
@@ -17,6 +18,11 @@ const ProfileSelector: FC<ProfileSelectorProps> = ({ profiles, activeProfile, on
   const [createError, setCreateError] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const createDialogRef = useRef<HTMLDivElement>(null);
+  const deleteDialogRef = useRef<HTMLDivElement>(null);
+
+  useModalFocus(showCreateForm, createDialogRef);
+  useModalFocus(showDeleteConfirm, deleteDialogRef);
 
   useEffect(() => {
     if (!showCreateForm && !showDeleteConfirm) return;
@@ -130,15 +136,15 @@ const ProfileSelector: FC<ProfileSelectorProps> = ({ profiles, activeProfile, on
         <div
           data-testid="create-profile-modal-overlay"
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim"
-          onClick={() => setShowCreateForm(false)}
         >
           <div
+            ref={createDialogRef}
             data-testid="create-profile-modal"
             role="dialog"
             aria-modal="true"
             aria-labelledby="create-profile-heading"
+            tabIndex={-1}
             className="w-full max-w-sm bg-paper-2 rounded-panel border border-rule-2 overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
           >
             <div className="px-5 py-4 border-b border-rule flex justify-between items-center">
               <h3 id="create-profile-heading" className="text-base font-medium text-ink">New profile</h3>
@@ -206,15 +212,15 @@ const ProfileSelector: FC<ProfileSelectorProps> = ({ profiles, activeProfile, on
         <div
           data-testid="profile-delete-modal-overlay"
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim"
-          onClick={() => { setShowDeleteConfirm(false); setDeleteError(''); }}
         >
           <div
+            ref={deleteDialogRef}
             data-testid="profile-delete-modal"
             role="dialog"
             aria-modal="true"
             aria-labelledby="delete-profile-heading"
+            tabIndex={-1}
             className="w-full max-w-sm bg-paper-2 rounded-panel border border-rule-2 overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
           >
             <div className="px-5 py-4 border-b border-rule flex justify-between items-center">
               <h3 id="delete-profile-heading" className="text-base font-medium text-ink">Delete profile</h3>

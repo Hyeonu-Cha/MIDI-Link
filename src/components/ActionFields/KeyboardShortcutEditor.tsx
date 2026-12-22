@@ -1,4 +1,4 @@
-import React, { useId, useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
 import { parseKey } from '../../utils/keys';
 
 interface KeyboardShortcutEditorProps {
@@ -28,6 +28,7 @@ const KeyboardShortcutEditor: React.FC<KeyboardShortcutEditorProps> = ({
   onErrorClear,
 }) => {
   const inputId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
   const [keyInput, setKeyInput] = useState('');
   const [keyError, setKeyError] = useState('');
   const [captureMode, setCaptureMode] = useState(false);
@@ -63,6 +64,8 @@ const KeyboardShortcutEditor: React.FC<KeyboardShortcutEditorProps> = ({
     if (captureMode) {
       if (MODIFIER_KEYS.has(e.key.toLowerCase())) return;
       e.preventDefault();
+      e.stopPropagation();
+      e.nativeEvent.stopImmediatePropagation();
       addKey(e.key);
       setCaptureMode(false);
       return;
@@ -106,6 +109,7 @@ const KeyboardShortcutEditor: React.FC<KeyboardShortcutEditorProps> = ({
         <div className="flex gap-2">
           <input
             id={inputId}
+            ref={inputRef}
             type="text"
             value={keyInput}
             maxLength={MAX_KEY_LENGTH}
@@ -117,7 +121,9 @@ const KeyboardShortcutEditor: React.FC<KeyboardShortcutEditorProps> = ({
           />
           <button
             type="button"
-            onClick={() => setCaptureMode(c => !c)}
+            // Keep focus in the input: blurring it ends capture mode, so this click would re-enable it
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => { setCaptureMode(!captureMode); inputRef.current?.focus(); }}
             aria-pressed={captureMode}
             title="Press a key to capture it"
             className={`h-9 px-3 rounded-control border text-xs font-medium transition-colors flex-shrink-0 whitespace-nowrap ${

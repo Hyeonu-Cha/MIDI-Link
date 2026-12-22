@@ -1,7 +1,8 @@
-import { FC, useEffect } from 'react';
+import { FC, useEffect, useRef } from 'react';
 import { Profile, Action, ActionMapping, SystemCommandType, MacroStep } from '../types';
 import { profileApi } from '../services/api';
 import { useActionForm } from '../hooks/useActionForm';
+import { useModalFocus } from '../hooks/useModalFocus';
 import { ActionValidator } from '../utils/ActionValidator';
 import { splitArgs } from '../utils/args';
 import { MidiSource, mappingKey, sourceLabel } from '../utils/midi';
@@ -39,9 +40,13 @@ interface ActionEditorProps {
 
 const ActionEditor: FC<ActionEditorProps> = ({ source, profile, editingMapping, onClose, onSave }) => {
   const { formState, updateField, setErrors, clearError } = useActionForm(editingMapping);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useModalFocus(true, dialogRef);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       if (e.key === 'Escape') onClose();
     };
     document.addEventListener('keydown', onKeyDown);
@@ -124,15 +129,15 @@ const ActionEditor: FC<ActionEditorProps> = ({ source, profile, editingMapping, 
     <div
       data-testid="action-editor-modal"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim"
-      onClick={onClose}
     >
       <div
+        ref={dialogRef}
         data-testid="action-editor-modal-content"
         role="dialog"
         aria-modal="true"
         aria-labelledby="action-editor-heading"
+        tabIndex={-1}
         className="w-full max-w-2xl bg-paper-2 rounded-panel border border-rule-2 overflow-hidden flex flex-col max-h-[min(740px,92dvh)]"
-        onClick={(e) => e.stopPropagation()}
       >
 
         {/* Modal Header */}
@@ -251,7 +256,7 @@ const ActionEditor: FC<ActionEditorProps> = ({ source, profile, editingMapping, 
                       aria-label="Add macro step"
                       value=""
                       onChange={(e) => { if (e.target.value) { addStep(e.target.value); (e.target as HTMLSelectElement).value = ''; } }}
-                      className="field-input h-8 text-xs"
+                      className="field-input h-8 min-h-0 text-xs"
                     >
                       <option value="">Add step…</option>
                       <option value="OpenUrl">Open URL</option>
@@ -306,7 +311,7 @@ const ActionEditor: FC<ActionEditorProps> = ({ source, profile, editingMapping, 
                                     updateStep(index, { ...step, action: newAction });
                                     setErrors({});
                                   }}
-                                  className="field-input h-8 text-xs font-medium pr-7"
+                                  className="field-input h-8 min-h-0 text-xs font-medium pr-7"
                                 >
                                   <option value="KeyboardShortcut">Keyboard Shortcut</option>
                                   <option value="OpenUrl">Open URL</option>
@@ -394,7 +399,7 @@ const ActionEditor: FC<ActionEditorProps> = ({ source, profile, editingMapping, 
                                 min="0"
                                 step="100"
                                 onChange={(e) => updateStep(index, { ...step, delay_ms: Number(e.target.value) })}
-                                className="field-input measured w-24 h-8 text-right text-xs"
+                                className="field-input measured w-24 h-8 min-h-0 text-right text-xs"
                               />
                               <span className="measured text-xs text-muted">ms</span>
                             </div>

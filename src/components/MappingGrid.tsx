@@ -1,6 +1,7 @@
-import { FC, useState, useEffect } from 'react';
+import { FC, useState, useEffect, useRef } from 'react';
 import { Profile, ActionMapping, Action, TriggerType } from '../types';
 import { MidiSource, TRIGGER_LABELS, mappingKey, sourceLabel } from '../utils/midi';
+import { useModalFocus } from '../hooks/useModalFocus';
 
 interface MappingGridProps {
   profile: Profile | null;
@@ -108,6 +109,11 @@ const MappingGrid: FC<MappingGridProps> = ({
   const [selectedMidiValue, setSelectedMidiValue] = useState(60);
   const [midiError, setMidiError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<ActionMapping | null>(null);
+  const deleteDialogRef = useRef<HTMLDivElement>(null);
+  const selectorDialogRef = useRef<HTMLDivElement>(null);
+
+  useModalFocus(Boolean(confirmDelete), deleteDialogRef);
+  useModalFocus(showMidiSelector, selectorDialogRef);
 
   useEffect(() => {
     if (requestSelector) {
@@ -195,6 +201,7 @@ const MappingGrid: FC<MappingGridProps> = ({
               role="button"
               tabIndex={0}
               onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return;
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
                   onEditMapping?.(mapping);
@@ -273,15 +280,15 @@ const MappingGrid: FC<MappingGridProps> = ({
         <div
           data-testid="mapping-delete-modal-overlay"
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim"
-          onClick={() => setConfirmDelete(null)}
         >
           <div
+            ref={deleteDialogRef}
             data-testid="mapping-delete-modal"
             role="dialog"
             aria-modal="true"
             aria-labelledby="delete-mapping-heading"
+            tabIndex={-1}
             className="w-full max-w-sm bg-paper-2 rounded-panel border border-rule-2 overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
           >
             <div className="px-5 py-4 border-b border-rule flex justify-between items-center">
               <h3 id="delete-mapping-heading" className="text-base font-medium text-ink">Delete Mapping</h3>
@@ -329,15 +336,15 @@ const MappingGrid: FC<MappingGridProps> = ({
         <div
           data-testid="midi-selector-modal-overlay"
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim"
-          onClick={() => setShowMidiSelector(false)}
         >
           <div
+            ref={selectorDialogRef}
             data-testid="midi-selector-modal"
             role="dialog"
             aria-modal="true"
             aria-labelledby="assign-midi-heading"
+            tabIndex={-1}
             className="w-full max-w-sm bg-paper-2 rounded-panel border border-rule-2 overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
           >
             <div className="px-5 py-4 border-b border-rule flex justify-between items-center">
               <h3 id="assign-midi-heading" className="text-base font-medium text-ink">Assign MIDI Source</h3>
