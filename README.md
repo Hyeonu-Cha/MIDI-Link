@@ -1,193 +1,97 @@
 # MIDI-Link
 
-**MIDI Desktop Automation App** - Transform MIDI controllers into powerful automation tools, similar to Elgato Stream Deck but leveraging MIDI hardware for triggering system actions, launching applications, sending text input, and controlling computer functions.
+[![CI](https://github.com/Hyeonu-Cha/MIDI-Link/actions/workflows/ci.yml/badge.svg)](https://github.com/Hyeonu-Cha/MIDI-Link/actions/workflows/ci.yml) [![License: MIT](https://badgen.net/static/License/MIT/yellow)](LICENSE)
 
-## 🎯 Project Vision
+A free desktop app that turns any MIDI controller into a shortcut deck. Map a key, pad, button or knob to a keyboard shortcut, an app, a URL, a text snippet, a mouse click, a system command, a script, or a sequence of these. It works offline, and your mappings stay on your computer.
 
-Create a completely **free**, **offline-first** desktop application that transforms any MIDI controller into a powerful automation tool. No cost barriers, no internet dependency, no setup required - just plug in your MIDI device and start automating your workflow.
+- **Any MIDI device.** Keyboards, pad controllers, DJ controllers and control surfaces work without device-specific setup. MIDI-Link listens to every connected input at once.
+- **Notes, CCs and program changes.** Keys and pads send notes; buttons, knobs and faders send control changes. Each can trigger its own action.
+- **Profiles.** Keep a separate set of mappings for each workflow and switch between them.
 
-## ✨ Key Features
+Built with [Tauri 2](https://v2.tauri.app/) (Rust) and React. Runs on Windows, macOS and Linux.
 
-### Core Features (Implemented)
-- **🎹 Plug & Play MIDI Support**: Automatic detection and listening for any MIDI device
-- **⚡ Real-time Action Engine**: Execute system actions triggered by MIDI input
-- **📊 Visual Dashboard**: Clean, modern interface with real-time MIDI monitoring
-- **🎛️ Notes, CCs and Program Changes**: Map keys, pads, buttons, knobs and faders
-- **💾 Profile System**: Save and switch between different mapping configurations
-- **🔧 Multiple Action Types**:
-  - Keyboard shortcuts (with modifier support)
-  - Application launching
-  - URL opening
-  - Text input/typing
-  - Mouse clicks
-  - **🎯 Multi-step macros** with configurable delays
-  - **⚙️ Script execution** (PowerShell, Bash, CMD)
-  - **🖥️ Advanced system commands** (18+ actions)
+## Build from source
 
-### Advanced Features (Implemented)
-- **🔧 Advanced System Control**: Volume, brightness, window management, screenshots
-- **⏱️ Macro Automation**: Chain multiple actions with precise timing
-- **🖥️ Cross-Platform Scripts**: Run platform-specific automation scripts
+There are no prebuilt installers yet. You need:
 
-### Future Features (Planned)
-- **🎛️ Learn Mode**: Press a control to fill in its channel and number
-- **🤖 Smart Profiles**: Auto-switch based on active application (backend only, no UI yet)
-- **📤 Import/Export**: Share profiles with other users (backend only, no UI yet)
-- **🎵 Velocity Sensitivity**: Different actions based on how hard you press
-- **🎚️ Continuous Controls**: Map faders and knobs to gradual adjustments
-- **🔌 Plugin System**: Extensible architecture for custom actions
-- **🎮 Hardware Feedback**: Control LEDs and displays on MIDI devices
+| | |
+|---|---|
+| **Rust** | stable, from [rustup.rs](https://rustup.rs/) |
+| **Node.js** | 20.19+ or 22.12+ |
+| **Windows** | [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) ("Desktop development with C++") and WebView2, which Windows 10 and 11 already include |
+| **macOS** | Xcode Command Line Tools: `xcode-select --install` |
+| **Debian / Ubuntu** | `sudo apt install build-essential libwebkit2gtk-4.1-dev libasound2-dev libxdo-dev librsvg2-dev` |
 
-## 🛠️ Technology Stack
+On other Linux distributions, install the packages from [Tauri's prerequisites](https://v2.tauri.app/start/prerequisites/) plus the ALSA and libxdo development packages.
 
-- **Frontend**: React + TypeScript + Vite
-- **Backend**: Rust (Tauri framework)
-- **MIDI Processing**: `midir` crate
-- **System Automation**: `enigo` crate
-- **Cross-platform**: Windows, macOS, Linux
-
-## 📋 Prerequisites
-
-Before you can build and run MIDI-Link, you need:
-
-1. **Rust** - Install from [rustup.rs](https://rustup.rs/)
-2. **Node.js** (v16 or later) - Install from [nodejs.org](https://nodejs.org/)
-3. **Platform-specific dependencies**:
-   - **Windows**: Microsoft C++ Build Tools or Visual Studio
-   - **macOS**: Xcode command line tools
-   - **Linux**: `build-essential`, `libgtk-3-dev`, `libwebkit2gtk-4.0-dev`
-
-## 🚀 Getting Started
-
-### 1. Clone the Repository
 ```bash
-git clone https://github.com/your-username/midi-link.git
-cd midi-link
-```
-
-### 2. Install Dependencies
-```bash
+git clone https://github.com/Hyeonu-Cha/MIDI-Link.git
+cd MIDI-Link
 npm install
+npm run tauri dev     # run with hot reload
+npm run tauri build   # build installers into src-tauri/target/release/bundle/
 ```
 
-### 3. Run in Development Mode
-```bash
-npm run tauri dev
-```
+On macOS, allow Accessibility access when asked (System Settings → Privacy & Security → Accessibility). Without it, keyboard, text and mouse actions do nothing.
 
-### 4. Build for Production
-```bash
-npm run tauri build
-```
+## Use it
 
-## 📖 Usage Guide
+1. Connect your controller and start MIDI-Link. If you plug in a device later, click **Reconnect** under **Hardware**.
+2. Pick a profile under **Profile Select**. A "Default" profile is ready; **+** creates another.
+3. Press the control you want to use. **Live MIDI** shows its channel, message type and number.
+4. Click **New mapping**, enter that channel, message type and number, then choose an action.
+5. Press the control again. Its cell lights up and the action runs.
 
-### First Time Setup
-1. **Connect your MIDI device** - Any MIDI controller (keyboard, pad controller, mixer, etc.)
-2. **Launch MIDI-Link** - The app will automatically detect your device
-3. **Create a profile** - A "Default" profile is ready to use; add more with the "+" button under "Profile Select"
-4. **Find your control** - Press a key or pad and read its number in the MIDI Monitor
-5. **Create a mapping** - Click "New Mapping", enter that channel, message type and number, then choose an action
-6. **Test it out** - Press the MIDI key and watch your action execute!
+A control change mapping runs once when the control rises to 64 or higher, and runs again only after the control drops below 64. A button fires once per press, and a knob fires once each time it is turned past halfway.
 
-### Creating Mappings
-1. Press the **MIDI key, pad or button** and note what the **MIDI Monitor** shows
-2. Click **"New Mapping"** and enter the channel, message type (Note, CC or Program Change) and number.
-   A CC mapping runs once each time the control rises to 64 or higher
-3. Choose your **action type**:
-   - **Keyboard Shortcut**: Send key combinations (Ctrl+C, Alt+Tab, etc.)
-   - **Launch Application**: Open any program
-   - **Open URL**: Launch websites in your browser
-   - **Type Text**: Insert text snippets
-   - **Mouse Click**: Click at specific screen coordinates
-   - **System Command**: Control volume, media playback, etc.
-4. **Save the mapping** and test it!
+## Actions
 
-### Managing Profiles
-- **Switch profiles** using the dropdown in the left panel
-- **Create new profiles** for different workflows or applications
+| Action | What it does |
+|---|---|
+| **Keyboard Shortcut** | Presses a key combination, such as Ctrl+C or Alt+Tab |
+| **Launch Application** | Starts a program, with optional arguments |
+| **Open URL** | Opens a link in your default browser |
+| **Type Text** | Types a text snippet |
+| **Mouse Click** | Clicks at a screen position you pick |
+| **System Command** | Media, volume, power, window and clipboard commands (see below) |
+| **Script Execution** | Runs PowerShell or CMD on Windows, Bash on macOS and Linux. A script still running after 30 seconds is stopped |
+| **Macro** | Tick **Enable macro sequence** to run more steps after the main action, each after a delay you set. A step can be a keyboard shortcut, text, a URL, an app or a system command |
 
-## 🎛️ Supported MIDI Controllers
+System commands by platform:
 
-MIDI-Link works with **any MIDI-capable device**, including:
-- **MIDI Keyboards** (Yamaha, Roland, Casio, etc.)
-- **Pad Controllers** (Akai MPC, Native Instruments Maschine, etc.)
-- **DJ Controllers** (Pioneer, Denon, etc.)
-- **Control Surfaces** (Behringer, Mackie, etc.)
-- **Custom MIDI Devices** (Arduino-based, etc.)
+| Command | Windows | macOS | Linux |
+|---|:-:|:-:|:-:|
+| Volume up / down, mute, play/pause, next / previous track | ✓ | ✓ | ✓ |
+| Sleep, lock, shut down, restart | ✓ | ✓ | ✓ |
+| Copy, paste | ✓ | ✓ | ✓ |
+| Minimize, maximize, close window, switch desktop, task view, screenshot, brightness | ✓ | ✓ | |
 
-No device-specific setup required - if it sends MIDI, MIDI-Link can use it!
+Shut down and restart run immediately, without asking for confirmation. Scripts and launched apps run with your account's permissions.
 
-## 🏗️ Development Status
+Profiles are saved as JSON files in the `profiles` folder of the app's data directory:
 
-**Phase 1: MVP** is complete and **Phase 2: Enhanced Features** is in progress.
+- **Windows:** `%APPDATA%\com.midi-link.app`
+- **macOS:** `~/Library/Application Support/com.midi-link.app`
+- **Linux:** `~/.local/share/com.midi-link.app`
 
-### ✅ Completed (Phase 1: MVP)
-- Core infrastructure and project setup
-- MIDI input handling with automatic device detection
-- Basic action system with keyboard shortcuts, app launch, URL opening
-- Profile and mapping system with local storage
-- React frontend with dashboard, mapping grid, and action editor
-- Real-time MIDI monitor
+## Not built yet
 
-### 🚧 In Progress (Phase 2: Enhanced Features)
-- **Advanced Action System**: Multi-step macros, script execution, 18+ system commands
-- **Enhanced UI/UX**: Comprehensive action editors and improved user experience
-- **Cross-Platform Integration**: Platform-specific system commands. On Linux, brightness, window, desktop and screenshot commands are not supported yet
-- **Still to do**: UI for Learn Mode, smart profile switching and import/export
+- **Learn mode:** press a control to fill in the mapping
+- **Profile import / export and switching profiles by active app:** the backend exists, but there's no UI yet
+- **Velocity-sensitive actions** and continuous control from faders and knobs
+- **LED feedback** to the controller
+- **Window, desktop, brightness and screenshot commands on Linux**
 
-### 📅 Planned (Phase 3: Ecosystem)
-- Plugin architecture and community extensions
-- Advanced MIDI features (velocity, continuous controls)
-- Hardware feedback and LED control
-- Pre-built integrations (OBS, Discord, Spotify)
-- Mini Mode compact overlay
+## Development
 
-## 🤝 Contributing
+| Command | Runs |
+|---|---|
+| `npm test` | Unit and component tests (Vitest) |
+| `npm run test:ui` | UI tests in a browser against a mocked backend (Playwright). Run `npx playwright install chromium` once first |
+| `cargo test` in `src-tauri` | Rust tests. Run `npm run build` first: Tauri embeds `dist/` when it compiles |
 
-We welcome contributions! This is an open-source project built for the community.
+CI runs the frontend and Rust tests on every pull request. Issues and pull requests are welcome.
 
-### How to Contribute
-1. **Report Issues**: Found a bug? [Open an issue](https://github.com/your-username/midi-link/issues)
-2. **Suggest Features**: Have an idea? Start a discussion
-3. **Submit Code**: Fork, develop, and submit a pull request
-4. **Share Profiles**: Create and share useful profile templates
-5. **Write Documentation**: Help improve guides and tutorials
+## License
 
-### Development Guidelines
-- Follow Rust and TypeScript best practices
-- Write clear commit messages
-- Test your changes with real MIDI devices
-- Update documentation for new features
-
-## 📄 License
-
-This project is licensed under the **MIT License** - see the [LICENSE](LICENSE) file for details.
-
-## 💖 Support the Project
-
-MIDI-Link is completely free and always will be. If you find it useful, consider:
-
-- ⭐ **Starring** the repository
-- 🐛 **Reporting bugs** or suggesting features
-- 📢 **Sharing** with others who might benefit
-- ☕ **[Buy me a coffee](https://buymeacoffee.com/midi-link)** (optional donation)
-
-## 🙏 Acknowledgments
-
-- **MIDI Community**: For inspiring this project
-- **Tauri Team**: For the amazing cross-platform framework
-- **midir Contributors**: For excellent MIDI handling in Rust
-- **All Contributors**: Who help make this project better
-
-## 📞 Contact & Community
-
-- **GitHub Issues**: [Report bugs or request features](https://github.com/your-username/midi-link/issues)
-- **Discussions**: [Join the community](https://github.com/your-username/midi-link/discussions)
-- **Email**: [midi-link@example.com](mailto:midi-link@example.com)
-
----
-
-**Made with ❤️ for the MIDI community**
-
-*Transform your MIDI controller into the ultimate productivity tool!*
+[MIT](LICENSE)
