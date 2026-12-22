@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { ScriptType } from '../../types';
 
 interface ScriptExecutionEditorProps {
@@ -10,8 +10,6 @@ interface ScriptExecutionEditorProps {
   onErrorClear: (field: string) => void;
 }
 
-const labelCls = 'font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-primary/60';
-
 const ScriptExecutionEditor: React.FC<ScriptExecutionEditorProps> = ({
   scriptType,
   scriptContent,
@@ -20,33 +18,40 @@ const ScriptExecutionEditor: React.FC<ScriptExecutionEditorProps> = ({
   onScriptContentChange,
   onErrorClear,
 }) => {
+  const typeId = useId();
+  const contentId = useId();
   return (
     <div className="space-y-4">
-      <div className="space-y-2">
-        <label className={labelCls}>Script Type</label>
+      <div className="space-y-1.5">
+        <label htmlFor={typeId} className="block text-xs font-medium text-muted">Script type</label>
         <div className="relative">
           <select
+            id={typeId}
             value={scriptType}
             onChange={(e) => onScriptTypeChange(e.target.value as ScriptType)}
-            className="w-full bg-surface-container-high border border-outline-variant/30 focus:border-primary-container text-on-surface text-sm px-3 py-1.5 rounded-lg outline-none appearance-none cursor-pointer"
+            className="field-input"
           >
             <option value={ScriptType.PowerShell}>PowerShell (Windows)</option>
             <option value={ScriptType.Bash}>Bash (Linux/macOS)</option>
             <option value={ScriptType.Cmd}>Command Prompt (Windows)</option>
           </select>
-          <span className="material-symbols-outlined absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none text-on-surface-variant text-sm">arrow_drop_down</span>
+          <span className="material-symbols-outlined absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-muted text-base" aria-hidden="true">
+            expand_more
+          </span>
         </div>
       </div>
-      <div className="space-y-2">
-        <label className={labelCls}>Script Content</label>
+      <div className="space-y-1.5">
+        <label htmlFor={contentId} className="block text-xs font-medium text-muted">Script content</label>
         <textarea
+          id={contentId}
           value={scriptContent}
+          aria-invalid={errors.scriptContent ? 'true' : 'false'}
           onChange={(e) => { onScriptContentChange(e.target.value); if (errors.scriptContent) onErrorClear('scriptContent'); }}
-          placeholder="Enter your script commands..."
+          placeholder="Enter your script commands…"
           rows={6}
-          className={`w-full bg-surface-container-high border ${errors.scriptContent ? 'border-error' : 'border-outline-variant/30'} focus:border-primary-container text-on-surface text-sm px-3 py-1.5 rounded-lg outline-none placeholder:text-on-surface-variant/40 resize-none font-mono`}
+          className="field-input measured"
         />
-        {errors.scriptContent && <p className="text-xs text-error">{errors.scriptContent}</p>}
+        {errors.scriptContent && <p role="alert" className="text-xs text-bad">{errors.scriptContent}</p>}
       </div>
     </div>
   );

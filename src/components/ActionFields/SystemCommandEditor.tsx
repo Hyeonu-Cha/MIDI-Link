@@ -1,4 +1,4 @@
-import { FC } from 'react';
+import { FC, useId } from 'react';
 import { SystemCommandType } from '../../types';
 
 interface SystemCommandEditorProps {
@@ -7,14 +7,16 @@ interface SystemCommandEditorProps {
 }
 
 const SystemCommandEditor: FC<SystemCommandEditorProps> = ({ systemCommand, onSystemCommandChange }) => {
+  const selectId = useId();
   return (
-    <div className="space-y-2">
-      <label className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-primary/60">System Command</label>
+    <div className="space-y-1.5">
+      <label htmlFor={selectId} className="block text-xs font-medium text-muted">System command</label>
       <div className="relative">
         <select
+          id={selectId}
           value={systemCommand}
           onChange={(e) => onSystemCommandChange(e.target.value as SystemCommandType)}
-          className="w-full bg-surface-container-high border border-outline-variant/30 focus:border-primary-container text-on-surface text-sm px-3 py-1.5 rounded-lg outline-none appearance-none cursor-pointer"
+          className="field-input"
         >
           <optgroup label="Media Controls">
             <option value={SystemCommandType.VolumeUp}>Volume Up</option>
@@ -45,7 +47,9 @@ const SystemCommandEditor: FC<SystemCommandEditorProps> = ({ systemCommand, onSy
             <option value={SystemCommandType.ClipboardPaste}>Paste</option>
           </optgroup>
         </select>
-        <span className="material-symbols-outlined absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none text-on-surface-variant text-sm">arrow_drop_down</span>
+        <span className="material-symbols-outlined absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-muted text-base" aria-hidden="true">
+          expand_more
+        </span>
       </div>
     </div>
   );

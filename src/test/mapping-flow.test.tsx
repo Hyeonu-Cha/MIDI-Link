@@ -137,7 +137,7 @@ describe('Full Mapping Flow', () => {
     fireEvent.click(screen.getByText('Assign'));
 
     await waitFor(() => {
-      expect(screen.getByText('SIGNAL ENGINE // MAPPING_v2.0')).toBeInTheDocument();
+      expect(screen.getByTestId('action-editor-modal')).toBeInTheDocument();
     });
   });
 
@@ -334,5 +334,59 @@ describe('Full Mapping Flow', () => {
     expect(screen.getByDisplayValue('2500')).toBeInTheDocument();
     expect(screen.getByDisplayValue('-40')).toBeInTheDocument();
     expect(screen.getByText('Pick Point on Screen')).toBeInTheDocument();
+  });
+
+  it('keeps data-testid="midi-monitor" on the Live MIDI panel', async () => {
+    renderWithMapping();
+    expect(await screen.findByTestId('midi-monitor')).toBeInTheDocument();
+  });
+
+  it('focuses key input on Capture and captures Escape without closing ActionEditor', async () => {
+    renderWithMapping();
+    fireEvent.click(await screen.findByText('Test Mapping'));
+    fireEvent.change(screen.getByTestId('action-type-select'), { target: { value: 'KeyboardShortcut' } });
+
+    const captureBtn = screen.getByRole('button', { name: 'Capture' });
+    const keyInput = screen.getByLabelText('Keys');
+
+    fireEvent.mouseDown(captureBtn);
+    fireEvent.click(captureBtn);
+    expect(captureBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(keyInput).toHaveFocus();
+
+    fireEvent.keyDown(keyInput, { key: 'Escape' });
+    expect(screen.getByTestId('action-editor-modal')).toBeInTheDocument();
+    expect(captureBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByText('esc')).toBeInTheDocument();
+  });
+
+  it('cancels Pick Point countdown on Escape without closing ActionEditor', async () => {
+    renderWithMapping();
+    fireEvent.click(await screen.findByText('Test Mapping'));
+    fireEvent.change(screen.getByTestId('action-type-select'), { target: { value: 'MouseClick' } });
+
+    fireEvent.click(screen.getByText('Pick Point on Screen'));
+    expect(screen.getByText(/Hold the mouse over the target/)).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByTestId('action-editor-modal')).toBeInTheDocument();
+    expect(screen.getByText('Pick Point on Screen')).toBeInTheDocument();
+  });
+
+  it('does not open editor when pressing Enter on Delete button inside a mapping card', async () => {
+    renderWithMapping();
+    await screen.findByText('Test Mapping');
+
+    const deleteBtn = screen.getByTestId('mapping-delete-btn');
+    fireEvent.keyDown(deleteBtn, { key: 'Enter' });
+    expect(screen.queryByTestId('action-editor-modal')).not.toBeInTheDocument();
+  });
+
+  it('does not close ActionEditor when clicking the backdrop overlay', async () => {
+    renderWithMapping();
+    fireEvent.click(await screen.findByText('Test Mapping'));
+    const overlay = screen.getByTestId('action-editor-modal');
+    fireEvent.click(overlay);
+    expect(screen.getByTestId('action-editor-modal')).toBeInTheDocument();
   });
 });

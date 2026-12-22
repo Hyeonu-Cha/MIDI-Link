@@ -11,6 +11,12 @@ interface KeyboardShortcutEditorProps {
 }
 
 const MODIFIER_KEYS = new Set(['control', 'ctrl', 'alt', 'shift', 'meta', 'os', 'super']);
+const MODIFIER_LABELS: Record<string, string> = {
+  ctrl: 'Ctrl',
+  alt: 'Alt',
+  shift: 'Shift',
+  meta: 'Meta',
+};
 const MAX_KEY_LENGTH = 16;
 
 const KeyboardShortcutEditor: React.FC<KeyboardShortcutEditorProps> = ({
@@ -58,6 +64,8 @@ const KeyboardShortcutEditor: React.FC<KeyboardShortcutEditorProps> = ({
     if (captureMode) {
       if (MODIFIER_KEYS.has(e.key.toLowerCase())) return;
       e.preventDefault();
+      e.stopPropagation();
+      e.nativeEvent.stopImmediatePropagation();
       addKey(e.key);
       setCaptureMode(false);
       return;
@@ -71,8 +79,8 @@ const KeyboardShortcutEditor: React.FC<KeyboardShortcutEditorProps> = ({
   return (
     <div className="space-y-4">
       {/* Modifiers */}
-      <div className="space-y-2">
-        <label className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-primary/60">Modifiers</label>
+      <div className="space-y-1.5">
+        <span className="block text-xs font-medium text-muted">Modifiers</span>
         <div data-testid="modifier-checkboxes" className="flex flex-wrap gap-2">
           {['ctrl', 'alt', 'shift', 'meta'].map(modifier => {
             const active = modifiers.includes(modifier);
@@ -82,13 +90,13 @@ const KeyboardShortcutEditor: React.FC<KeyboardShortcutEditorProps> = ({
                 type="button"
                 aria-pressed={active}
                 onClick={() => handleModifierToggle(modifier)}
-                className={`px-3 py-1.5 rounded-lg font-mono text-xs font-bold uppercase tracking-widest border transition-all ${
+                className={`h-8 px-3 rounded-control border text-xs font-medium transition-colors whitespace-nowrap ${
                   active
-                    ? 'bg-primary-container/20 border-primary-container text-primary-container'
-                    : 'bg-surface-container border-outline-variant/30 text-on-surface-variant hover:border-primary-container/40 hover:text-on-surface'
+                    ? 'bg-cool-soft border-cool text-cool'
+                    : 'bg-paper-3 border-rule-2 text-ink-2 hover:border-muted hover:text-ink'
                 }`}
               >
-                {modifier}
+                {MODIFIER_LABELS[modifier]}
               </button>
             );
           })}
@@ -96,8 +104,8 @@ const KeyboardShortcutEditor: React.FC<KeyboardShortcutEditorProps> = ({
       </div>
 
       {/* Keys */}
-      <div className="space-y-2">
-        <label htmlFor={inputId} className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-primary/60">Keys</label>
+      <div className="space-y-1.5">
+        <label htmlFor={inputId} className="block text-xs font-medium text-muted">Keys</label>
         <div className="flex gap-2">
           <input
             id={inputId}
@@ -107,9 +115,9 @@ const KeyboardShortcutEditor: React.FC<KeyboardShortcutEditorProps> = ({
             maxLength={MAX_KEY_LENGTH}
             onChange={(e) => { setKeyInput(e.target.value); setKeyError(''); }}
             onBlur={() => setCaptureMode(false)}
-            placeholder={captureMode ? 'press any key…' : 'e.g. a, space, enter'}
+            placeholder={captureMode ? 'Press any key…' : 'e.g. a, space, enter'}
             onKeyDown={handleInputKeyDown}
-            className="flex-1 min-w-0 bg-surface-container-high border border-outline-variant/30 focus:border-primary-container text-on-surface text-sm px-3 py-1.5 rounded-lg outline-none placeholder:text-on-surface-variant/40"
+            className="field-input measured flex-1 min-w-0"
           />
           <button
             type="button"
@@ -118,10 +126,10 @@ const KeyboardShortcutEditor: React.FC<KeyboardShortcutEditorProps> = ({
             onClick={() => { setCaptureMode(!captureMode); inputRef.current?.focus(); }}
             aria-pressed={captureMode}
             title="Press a key to capture it"
-            className={`px-3 py-1.5 rounded-lg border font-bold text-xs transition-all flex-shrink-0 ${
+            className={`h-9 px-3 rounded-control border text-xs font-medium transition-colors flex-shrink-0 whitespace-nowrap ${
               captureMode
-                ? 'bg-primary-container/20 border-primary-container text-primary-container'
-                : 'bg-surface-container border-outline-variant/30 text-on-surface-variant hover:border-primary-container/40 hover:text-on-surface'
+                ? 'bg-cool-soft border-cool text-cool'
+                : 'bg-paper-3 border-rule-2 text-ink-2 hover:border-muted hover:text-ink'
             }`}
           >
             {captureMode ? 'Listening' : 'Capture'}
@@ -129,24 +137,24 @@ const KeyboardShortcutEditor: React.FC<KeyboardShortcutEditorProps> = ({
           <button
             type="button"
             onClick={handleAddKey}
-            className="px-4 py-1.5 rounded-lg bg-primary-container/10 border border-primary-container/30 text-primary-container font-bold text-xs hover:bg-primary-container/20 transition-all flex-shrink-0"
+            className="h-9 px-4 rounded-control bg-paper-3 border border-rule-2 text-ink hover:border-muted text-xs font-medium transition-colors flex-shrink-0 whitespace-nowrap"
           >
             Add
           </button>
         </div>
         {keys.length > 0 && (
-          <div className="flex flex-wrap gap-2 mt-1">
+          <div className="flex flex-wrap gap-1.5 pt-1">
             {keys.map(key => (
               <span
                 key={key}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container-highest border border-outline-variant/20 font-mono text-xs text-on-surface"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-chip bg-paper-3 border border-rule measured text-xs text-ink"
               >
                 {key}
                 <button
                   type="button"
                   aria-label={`Remove key ${key}`}
                   onClick={() => handleRemoveKey(key)}
-                  className="text-on-surface-variant hover:text-error transition-colors leading-none"
+                  className="text-muted hover:text-bad transition-colors leading-none"
                 >
                   ×
                 </button>
@@ -154,8 +162,8 @@ const KeyboardShortcutEditor: React.FC<KeyboardShortcutEditorProps> = ({
             ))}
           </div>
         )}
-        {keyError && <p className="text-xs text-error">{keyError}</p>}
-        {errors.keys && <p className="text-xs text-error">{errors.keys}</p>}
+        {keyError && <p role="alert" className="text-xs text-bad">{keyError}</p>}
+        {errors.keys && <p role="alert" className="text-xs text-bad">{errors.keys}</p>}
       </div>
     </div>
   );

@@ -8,8 +8,6 @@ interface PointSelectorProps {
 }
 
 const COUNTDOWN_SECONDS = 3;
-const labelCls = 'font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-primary/60';
-const inputCls = 'w-full bg-surface-container-high border border-outline-variant/30 focus:border-primary-container text-on-surface text-sm px-3 py-1.5 rounded-lg outline-none';
 
 /**
  * Reads the real cursor position after a countdown. Clicks in the webview cannot be
@@ -36,43 +34,63 @@ const PointSelector: FC<PointSelectorProps> = ({ mouseX, mouseY, onPositionChang
       if (!cancelled) setSecondsLeft(null);
     }, 1000);
     const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSecondsLeft(null);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setSecondsLeft(null);
+      }
     };
-    document.addEventListener('keydown', handleEscape);
+    document.addEventListener('keydown', handleEscape, true);
     return () => {
       cancelled = true;
       clearTimeout(timer);
-      document.removeEventListener('keydown', handleEscape);
+      document.removeEventListener('keydown', handleEscape, true);
     };
     // The countdown must not restart when the parent re-renders.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [secondsLeft]);
 
   return (
-    <div className="space-y-2">
-      <span className={labelCls}>Click Position</span>
-      <button
-        type="button"
-        onClick={() => { setError(''); setSecondsLeft(secondsLeft === null ? COUNTDOWN_SECONDS : null); }}
-        className="w-full px-3 py-1.5 rounded-lg bg-primary-container/10 border border-primary-container/30 text-primary-container font-bold text-xs hover:bg-primary-container/20 transition-all"
-      >
-        {secondsLeft === null ? 'Pick Point on Screen' : `Hold the mouse over the target… ${secondsLeft}`}
-      </button>
-      <p className="text-xs text-on-surface-variant">
-        Click the button, then point at the target anywhere on screen. The position is captured
-        after {COUNTDOWN_SECONDS} seconds. Click again or press Escape to cancel.
-      </p>
-      <div className="grid grid-cols-2 gap-4">
-        <label className="space-y-1">
-          <span className={labelCls}>X</span>
-          <input type="number" value={mouseX} onChange={(e) => onPositionChange(Number(e.target.value), mouseY)} className={inputCls} />
+    <div className="space-y-3">
+      <div className="space-y-1.5">
+        <span className="block text-xs font-medium text-muted">Click position</span>
+        <button
+          type="button"
+          onClick={() => { setError(''); setSecondsLeft(secondsLeft === null ? COUNTDOWN_SECONDS : null); }}
+          className={`w-full h-9 px-3 rounded-control border text-sm font-medium transition-colors ${
+            secondsLeft !== null
+              ? 'bg-cool-soft border-cool text-cool'
+              : 'bg-paper-3 border-rule-2 text-ink-2 hover:text-ink hover:border-muted'
+          }`}
+        >
+          {secondsLeft === null ? 'Pick Point on Screen' : `Hold the mouse over the target… ${secondsLeft}`}
+        </button>
+        <p className="text-xs text-muted">
+          Click the button, then point at the target anywhere on screen. The position is captured
+          after {COUNTDOWN_SECONDS} seconds. Click again or press Escape to cancel.
+        </p>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <label className="space-y-1.5">
+          <span className="block text-xs font-medium text-muted">X</span>
+          <input
+            type="number"
+            value={mouseX}
+            onChange={(e) => onPositionChange(Number(e.target.value), mouseY)}
+            className="field-input measured"
+          />
         </label>
-        <label className="space-y-1">
-          <span className={labelCls}>Y</span>
-          <input type="number" value={mouseY} onChange={(e) => onPositionChange(mouseX, Number(e.target.value))} className={inputCls} />
+        <label className="space-y-1.5">
+          <span className="block text-xs font-medium text-muted">Y</span>
+          <input
+            type="number"
+            value={mouseY}
+            onChange={(e) => onPositionChange(mouseX, Number(e.target.value))}
+            className="field-input measured"
+          />
         </label>
       </div>
-      {error && <p className="text-xs text-error">{error}</p>}
+      {error && <p role="alert" className="text-xs text-bad">{error}</p>}
     </div>
   );
 };

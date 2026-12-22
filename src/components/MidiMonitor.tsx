@@ -5,68 +5,86 @@ interface MidiMonitorProps {
   lastEvent: MidiEvent | null;
 }
 
+const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+
+function noteName(n: number): string {
+  return `${NOTE_NAMES[n % 12]}${Math.floor(n / 12) - 1}`;
+}
+
+function formatType(type: MidiMessageType): string {
+  switch (type) {
+    case MidiMessageType.NoteOn: return 'Note On';
+    case MidiMessageType.NoteOff: return 'Note Off';
+    case MidiMessageType.ControlChange: return 'Control Change';
+    case MidiMessageType.ProgramChange: return 'Program Change';
+    default: return 'Unknown';
+  }
+}
+
 const MidiMonitor: FC<MidiMonitorProps> = ({ lastEvent }) => {
-  const formatType = (type: MidiMessageType): string => {
-    switch (type) {
-      case MidiMessageType.NoteOn: return 'Note On';
-      case MidiMessageType.NoteOff: return 'Note Off';
-      case MidiMessageType.ControlChange: return 'CC';
-      case MidiMessageType.ProgramChange: return 'PC';
-      default: return 'Unknown';
-    }
-  };
-
-  const noteNames = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
-  const noteName = (n: number) => `${noteNames[n % 12]}${Math.floor(n / 12) - 1}`;
-
   if (!lastEvent) {
     return (
-      <div data-testid="midi-no-events" className="space-y-1">
-        <p className="text-[10px] text-on-surface-variant">Waiting for MIDI input...</p>
-        <p className="text-[9px] text-on-surface-variant/50">Press a key or turn a knob</p>
+      <div data-testid="midi-no-events" className="space-y-1 py-2">
+        <p className="text-xs text-ink-2">Waiting for MIDI input…</p>
+        <p className="text-xs text-muted">Press a key or turn a knob</p>
       </div>
     );
   }
 
-  const isNote = lastEvent.message_type === MidiMessageType.NoteOn || lastEvent.message_type === MidiMessageType.NoteOff;
+  const isNote =
+    lastEvent.message_type === MidiMessageType.NoteOn ||
+    lastEvent.message_type === MidiMessageType.NoteOff;
   const isCC = lastEvent.message_type === MidiMessageType.ControlChange;
 
+  const primaryLabel = isNote
+    ? noteName(lastEvent.data1)
+    : isCC
+      ? `CC ${String(lastEvent.data1).padStart(2, '0')}`
+      : `PC ${String(lastEvent.data1).padStart(2, '0')}`;
+
+  const primaryNumber = isNote ? lastEvent.data1 : isCC ? lastEvent.data2 : lastEvent.data1;
+  const meterPercent = isNote
+    ? Math.max(0, Math.min(100, Math.round((lastEvent.velocity / 127) * 100)))
+    : isCC
+      ? Math.max(0, Math.min(100, Math.round((lastEvent.data2 / 127) * 100)))
+      : 0;
+
   return (
-    <div data-testid="midi-event" className="space-y-2 font-mono text-[9px]">
-      <div className="flex justify-between text-on-surface-variant border-b border-outline-variant/10 pb-1">
-        <span className="text-[8px] truncate max-w-[100px]">{lastEvent.device_name}</span>
-        <span className="text-primary-container font-bold">{formatType(lastEvent.message_type)}</span>
+    <div data-testid="midi-event" className="space-y-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="measured text-2xl font-medium text-ink leading-none">{primaryLabel}</span>
+        <span className="measured text-sm text-cool leading-none">
+          {isNote ? `#${primaryNumber}` : primaryNumber}
+        </span>
       </div>
-      <div className="flex justify-between text-on-surface-variant border-b border-outline-variant/10 pb-1">
-        <span>Ch</span>
-        <span className="text-primary-container">{lastEvent.channel + 1}</span>
-      </div>
-      {isNote && (
-        <>
-          <div className="flex justify-between text-on-surface-variant border-b border-outline-variant/10 pb-1">
-            <span>Note {noteName(lastEvent.data1)}</span>
-            <span className="text-primary-container">{lastEvent.data1}</span>
+
+      {(isNote || isCC) && (
+        <div className="space-y-1">
+          <div className="flex justify-between text-xs text-muted">
+            <span>{isNote ? 'Velocity' : 'Value'}</span>
+            <span className="measured text-ink-2">{isNote ? lastEvent.velocity : lastEvent.data2}</span>
           </div>
-          <div className="flex justify-between text-on-surface-variant">
-            <span>Vel</span>
-            <span className="text-primary-container">{lastEvent.velocity}</span>
+          <div className="h-1.5 w-full rounded-chip bg-paper overflow-hidden border border-rule">
+            <div
+              className="h-full bg-cool transition-transform origin-left duration-100"
+              style={{ transform: `scaleX(${meterPercent / 100})` }}
+            />
           </div>
-        </>
-      )}
-      {isCC && (
-        <>
-          <div className="flex justify-between text-on-surface-variant border-b border-outline-variant/10 pb-1">
-            <span>CC {lastEvent.data1}</span>
-            <span className="text-primary-container">{lastEvent.data2}</span>
-          </div>
-        </>
-      )}
-      {!isNote && !isCC && (
-        <div className="flex justify-between text-on-surface-variant">
-          <span>Data</span>
-          <span className="text-primary-container">{lastEvent.data1}</span>
         </div>
       )}
+
+      <dl className="space-y-1.5 pt-2 border-t border-rule text-xs">
+        <div className="flex justify-between gap-2">
+          <dt className="text-muted">Type</dt>
+          <dd className="text-ink-2 text-right">{formatType(lastEvent.message_type)}</dd>
+        </div>
+        <div className="flex justify-between gap-2">
+          <dt className="text-muted">Device</dt>
+          <dd className="text-ink-2 truncate max-w-[140px] text-right" title={lastEvent.device_name}>
+            {lastEvent.device_name}
+          </dd>
+        </div>
+      </dl>
     </div>
   );
 };

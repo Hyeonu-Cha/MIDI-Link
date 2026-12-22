@@ -1,7 +1,8 @@
-import { FC } from 'react';
+import { FC, useEffect, useRef } from 'react';
 import { Profile, Action, ActionMapping, SystemCommandType, MacroStep } from '../types';
 import { profileApi } from '../services/api';
 import { useActionForm } from '../hooks/useActionForm';
+import { useModalFocus } from '../hooks/useModalFocus';
 import { ActionValidator } from '../utils/ActionValidator';
 import { splitArgs } from '../utils/args';
 import { MidiSource, mappingKey, sourceLabel } from '../utils/midi';
@@ -39,6 +40,18 @@ interface ActionEditorProps {
 
 const ActionEditor: FC<ActionEditorProps> = ({ source, profile, editingMapping, onClose, onSave }) => {
   const { formState, updateField, setErrors, clearError } = useActionForm(editingMapping);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useModalFocus(true, dialogRef);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   const buildAction = (): Action => {
     const { actionType, keys, modifiers, appPath, appArgs, url, text,
@@ -102,7 +115,7 @@ const ActionEditor: FC<ActionEditorProps> = ({ source, profile, editingMapping, 
   const addStep = (actionType: string) => {
     let newAction: Action;
     switch (actionType) {
-      case 'OpenUrl':          newAction = { OpenUrl: { url: '' } }; break;
+      case 'OpenUrl':           newAction = { OpenUrl: { url: '' } }; break;
       case 'LaunchApplication': newAction = { LaunchApplication: { path: '', args: [] } }; break;
       case 'KeyboardShortcut':  newAction = { KeyboardShortcut: { keys: [], modifiers: [] } }; break;
       case 'TypeText':          newAction = { TypeText: { text: '' } }; break;
@@ -113,52 +126,80 @@ const ActionEditor: FC<ActionEditorProps> = ({ source, profile, editingMapping, 
   };
 
   return (
-    <div data-testid="action-editor-modal" className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-background/90 backdrop-blur-lg">
-      <div data-testid="action-editor-modal-content" className="w-full max-w-2xl cyber-panel rounded-2xl shadow-[0_0_80px_rgba(0,0,0,0.8)] border border-primary/20 overflow-hidden">
+    <div
+      data-testid="action-editor-modal"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim"
+    >
+      <div
+        ref={dialogRef}
+        data-testid="action-editor-modal-content"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="action-editor-heading"
+        tabIndex={-1}
+        className="w-full max-w-2xl bg-paper-2 rounded-panel border border-rule-2 overflow-hidden flex flex-col max-h-[min(740px,92dvh)]"
+      >
 
-        {/* ── Modal Header ── */}
-        <div data-testid="action-editor-modal-header" className="px-10 py-8 border-b border-primary/10 flex justify-between items-start bg-black/40">
-          <div>
-            <span className="font-mono text-[9px] font-bold uppercase tracking-[0.4em] text-primary/80 block mb-2">
-              SIGNAL ENGINE // MAPPING_v2.0
-            </span>
-            <h2 className="text-2xl font-headline font-black text-on-surface tracking-tight">
-              {editingMapping ? 'Edit Mapping: ' : 'New Mapping: '}
-              <span className="text-primary-container text-glow">{sourceLabel(source)}</span>
+        {/* Modal Header */}
+        <div
+          data-testid="action-editor-modal-header"
+          className="px-6 py-4 border-b border-rule flex justify-between items-center gap-4 flex-shrink-0"
+        >
+          <div className="flex flex-wrap items-center gap-3 min-w-0">
+            <h2 id="action-editor-heading" className="text-lg font-medium text-ink tracking-tight">
+              {editingMapping ? 'Edit mapping' : 'New mapping'}
             </h2>
+            <span className="measured text-xs text-cool bg-cool-soft border border-rule px-2 py-0.5 rounded-chip whitespace-nowrap">
+              {sourceLabel(source)}
+            </span>
           </div>
-          <button data-testid="action-editor-close-btn" className="text-on-surface-variant hover:text-primary transition-all p-1 hover:bg-primary/10 rounded" onClick={onClose}>
-            <span className="material-symbols-outlined">close</span>
+          <button
+            data-testid="action-editor-close-btn"
+            type="button"
+            aria-label="Close editor"
+            className="h-8 w-8 inline-flex items-center justify-center rounded-control text-muted hover:text-ink transition-colors flex-shrink-0"
+            onClick={onClose}
+          >
+            <span className="material-symbols-outlined text-lg" aria-hidden="true">close</span>
           </button>
         </div>
 
-        {/* ── Modal Content ── */}
-        <form onSubmit={(e) => { e.preventDefault(); handleSave(); }}>
-          <div data-testid="action-editor-modal-body" className="p-10 space-y-8 max-h-[580px] overflow-y-auto no-scrollbar">
-
+        {/* Modal Form */}
+        <form onSubmit={(e) => { e.preventDefault(); handleSave(); }} className="flex flex-col min-h-0 flex-1">
+          <div
+            data-testid="action-editor-modal-body"
+            className="p-6 space-y-6 overflow-y-auto flex-1 min-h-0"
+          >
             {/* Name + Type row */}
-            <div data-testid="form-row" className="grid grid-cols-1 md:grid-cols-2 gap-8">
-              <div data-testid="form-group-name" className="space-y-3">
-                <label className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-primary/60">Mapping Name</label>
+            <div data-testid="form-row" className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div data-testid="form-group-name" className="space-y-1.5">
+                <label htmlFor="mapping-name" className="block text-xs font-medium text-muted">Mapping name</label>
                 <input
+                  id="mapping-name"
                   data-testid="mapping-name-input"
                   data-error={formState.errors.mappingName ? 'true' : 'false'}
+                  aria-invalid={formState.errors.mappingName ? 'true' : 'false'}
                   type="text"
                   value={formState.mappingName}
                   onChange={(e) => { updateField('mappingName', e.target.value); clearError('mappingName'); }}
                   placeholder="Enter mapping name"
-                  className={`w-full bg-transparent border-b-2 ${formState.errors.mappingName ? 'border-error' : 'border-primary/20 focus:border-primary-container'} text-on-surface font-headline text-lg px-0 py-1 outline-none placeholder:text-on-surface-variant/40`}
+                  className="field-input"
                 />
-                {formState.errors.mappingName && <p data-testid="mapping-name-error" className="text-xs text-error">{formState.errors.mappingName}</p>}
+                {formState.errors.mappingName && (
+                  <p data-testid="mapping-name-error" role="alert" className="text-xs text-bad">
+                    {formState.errors.mappingName}
+                  </p>
+                )}
               </div>
-              <div data-testid="form-group-type" className="space-y-3">
-                <label className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-primary/60">Action Type</label>
+              <div data-testid="form-group-type" className="space-y-1.5">
+                <label htmlFor="action-type" className="block text-xs font-medium text-muted">Action type</label>
                 <div className="relative">
                   <select
+                    id="action-type"
                     data-testid="action-type-select"
                     value={formState.actionType}
                     onChange={(e) => updateField('actionType', e.target.value)}
-                    className="w-full bg-transparent border-b-2 border-primary/20 focus:border-primary-container text-on-surface font-headline text-lg px-0 py-1 outline-none appearance-none cursor-pointer"
+                    className="field-input"
                   >
                     <option value="KeyboardShortcut">Keyboard Shortcut</option>
                     <option value="LaunchApplication">Launch Application</option>
@@ -168,14 +209,16 @@ const ActionEditor: FC<ActionEditorProps> = ({ source, profile, editingMapping, 
                     <option value="SystemCommand">System Command</option>
                     <option value="ScriptExecution">Script Execution</option>
                   </select>
-                  <span className="material-symbols-outlined absolute right-0 top-2 pointer-events-none text-primary/60 text-sm">arrow_drop_down</span>
+                  <span className="material-symbols-outlined absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-muted text-base" aria-hidden="true">
+                    expand_more
+                  </span>
                 </div>
               </div>
             </div>
 
             {/* Multi-action toggle */}
-            <div className="flex items-center gap-3 py-2 border-b border-primary/10">
-              <label className="relative inline-flex items-center cursor-pointer">
+            <div className="flex items-center gap-3 py-3 border-y border-rule">
+              <label className="relative inline-flex items-center cursor-pointer flex-shrink-0">
                 <input
                   data-testid="multi-action-toggle"
                   type="checkbox"
@@ -183,16 +226,16 @@ const ActionEditor: FC<ActionEditorProps> = ({ source, profile, editingMapping, 
                   onChange={(e) => { updateField('isMultiAction', e.target.checked); if (!e.target.checked) updateField('macroSteps', []); }}
                   className="sr-only peer"
                 />
-                <div className="w-9 h-5 bg-outline-variant peer-checked:bg-primary-container rounded-full transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4" />
+                <div className="w-9 h-5 bg-rule peer-checked:bg-accent rounded-full transition-colors peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-focus peer-focus-visible:outline-offset-2 after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-ink after:rounded-full after:h-4 after:w-4 after:transition-transform peer-checked:after:translate-x-4 peer-checked:after:bg-accent-ink" />
               </label>
-              <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-on-surface-variant">Enable Macro Sequence</span>
+              <span className="text-sm text-ink-2">Enable macro sequence</span>
             </div>
 
             {/* Primary action fields */}
-            <div className="space-y-4">
-              <label className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-primary/80 block border-b border-primary/10 pb-2">
-                {formState.isMultiAction ? 'Primary Action' : 'Action Config'}
-              </label>
+            <div className="space-y-3">
+              <h3 className="text-xs font-medium text-muted">
+                {formState.isMultiAction ? 'Primary action' : 'Action configuration'}
+              </h3>
               <ActionFieldsRenderer
                 actionType={formState.actionType}
                 formData={formState}
@@ -204,58 +247,56 @@ const ActionEditor: FC<ActionEditorProps> = ({ source, profile, editingMapping, 
 
             {/* Macro steps */}
             {formState.isMultiAction && (
-              <div className="space-y-4">
-                <div className="flex justify-between items-end border-b border-primary/10 pb-2">
-                  <label className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-primary/80">Additional Steps</label>
-                  <div className="relative">
+              <div className="space-y-4 pt-2 border-t border-rule">
+                <div className="flex flex-wrap justify-between items-center gap-3">
+                  <h3 className="text-xs font-medium text-muted">Additional steps</h3>
+                  <div className="relative w-44">
                     <select
                       data-testid="add-step-select"
+                      aria-label="Add macro step"
                       value=""
                       onChange={(e) => { if (e.target.value) { addStep(e.target.value); (e.target as HTMLSelectElement).value = ''; } }}
-                      className="text-[10px] font-black uppercase tracking-widest text-primary bg-transparent border border-primary/30 rounded px-3 py-1 outline-none cursor-pointer appearance-none pr-6"
+                      className="field-input h-8 min-h-0 text-xs"
                     >
-                      <option value="">+ Push Step</option>
+                      <option value="">Add step…</option>
                       <option value="OpenUrl">Open URL</option>
                       <option value="LaunchApplication">Launch App</option>
                       <option value="KeyboardShortcut">Keyboard</option>
                       <option value="TypeText">Type Text</option>
                       <option value="SystemCommand">System Command</option>
                     </select>
+                    <span className="material-symbols-outlined absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none text-muted text-sm" aria-hidden="true">
+                      expand_more
+                    </span>
                   </div>
                 </div>
 
-                <div className="relative pl-8 space-y-3">
-                  {/* Vertical rack line */}
+                <div className="relative pl-6 space-y-3">
                   {formState.macroSteps.length > 0 && (
-                    <div className="absolute left-[13px] top-4 bottom-4 w-0.5 bg-gradient-to-b from-primary/40 via-primary/20 to-primary/40" />
+                    <div className="absolute left-[7px] top-3 bottom-3 w-px bg-rule-2" aria-hidden="true" />
                   )}
 
                   {formState.macroSteps.map((step, index) => {
                     const { type: stepActionType, data: actionData } = getActionData(step.action);
                     const errPrefix = `step${index}`;
-                    const isLast = index === formState.macroSteps.length - 1;
 
                     return (
                       <div data-testid="macro-step" key={index} className="relative group">
-                        {/* Rack node */}
-                        <div className={`absolute -left-[27px] top-5 w-4 h-4 rounded-full flex items-center justify-center z-10 border-2 ${isLast ? 'bg-primary border-primary-container shadow-[0_0_10px_#00f2ff]' : 'bg-surface-container-highest border-primary/60'}`}>
-                          <div className={`w-1.5 h-1.5 rounded-full ${isLast ? 'bg-white' : 'bg-primary animate-pulse'}`} />
-                        </div>
+                        <div className="absolute -left-[21px] top-5 w-2.5 h-2.5 rounded-full bg-paper-3 border border-rule-2" aria-hidden="true" />
 
-                        <div className={`flex flex-col gap-3 p-4 rounded-xl transition-all group-hover:translate-x-1 ${isLast ? 'bg-primary/10 border-l-4 border-l-primary border-y border-r border-primary/20' : 'bg-white/[0.03] border border-white/[0.05] hover:bg-white/[0.08] hover:border-primary/30'}`}>
-                          <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-4">
-                              <span className={`font-mono text-[10px] font-bold w-4 ${isLast ? 'text-primary' : 'text-primary/40'}`}>
+                        <div className="flex flex-col gap-3 p-4 rounded-panel bg-paper-3 border border-rule">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <span className="measured text-xs text-muted w-5 flex-shrink-0">
                                 {String(index + 1).padStart(2, '0')}
                               </span>
-                              <div className={`w-8 h-8 rounded-lg flex items-center justify-center border ${isLast ? 'bg-primary/20 border-primary/30' : 'bg-black/40 border-primary/10'}`}>
-                                <span className={`material-symbols-outlined text-base ${isLast ? 'text-primary-container' : 'text-primary'}`}>
-                                  {getStepIcon(stepActionType)}
-                                </span>
-                              </div>
-                              <div data-testid="step-action-selector">
+                              <span className="material-symbols-outlined text-base text-cool" aria-hidden="true">
+                                {getStepIcon(stepActionType)}
+                              </span>
+                              <div data-testid="step-action-selector" className="relative">
                                 <select
                                   data-testid="step-action-type-select"
+                                  aria-label={`Step ${index + 1} action type`}
                                   value={stepActionType}
                                   onChange={(e) => {
                                     let newAction: Action;
@@ -270,7 +311,7 @@ const ActionEditor: FC<ActionEditorProps> = ({ source, profile, editingMapping, 
                                     updateStep(index, { ...step, action: newAction });
                                     setErrors({});
                                   }}
-                                  className={`text-sm font-headline font-bold bg-transparent outline-none cursor-pointer ${isLast ? 'text-primary-container' : 'text-on-surface'}`}
+                                  className="field-input h-8 min-h-0 text-xs font-medium pr-7"
                                 >
                                   <option value="KeyboardShortcut">Keyboard Shortcut</option>
                                   <option value="OpenUrl">Open URL</option>
@@ -278,50 +319,67 @@ const ActionEditor: FC<ActionEditorProps> = ({ source, profile, editingMapping, 
                                   <option value="LaunchApplication">Launch Application</option>
                                   <option value="SystemCommand">System Command</option>
                                 </select>
-                                <p className="font-mono text-[9px] text-on-surface-variant uppercase tracking-widest">
-                                  TYPE: {stepActionType.replace(/([A-Z])/g, '_$1').toUpperCase().slice(1)}
-                                </p>
+                                <span className="material-symbols-outlined absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none text-muted text-sm" aria-hidden="true">
+                                  expand_more
+                                </span>
                               </div>
                             </div>
-                            <button data-testid="macro-step-remove" type="button" onClick={() => removeStep(index)} className="p-1 hover:text-error transition-colors opacity-0 group-hover:opacity-100">
-                              <span className="material-symbols-outlined text-sm text-on-surface-variant hover:text-error">delete_sweep</span>
+                            <button
+                              data-testid="macro-step-remove"
+                              type="button"
+                              aria-label={`Remove step ${index + 1}`}
+                              onClick={() => removeStep(index)}
+                              className="h-7 w-7 inline-flex items-center justify-center rounded-control text-muted hover:text-bad hover:bg-bad-soft transition-colors opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+                            >
+                              <span className="material-symbols-outlined text-base" aria-hidden="true">delete</span>
                             </button>
                           </div>
 
                           {/* Step-specific fields */}
-                          <div data-testid="step-fields" className="ml-16 space-y-2">
+                          <div data-testid="step-fields" className="pl-8 space-y-3">
                             {stepActionType === 'OpenUrl' && (
                               <input
-                                type="url" value={actionData.url} placeholder="https://example.com"
+                                type="url"
+                                value={actionData.url}
+                                placeholder="https://example.com"
                                 onChange={(e) => { updateStep(index, { ...step, action: { OpenUrl: { url: e.target.value } } }); clearError(`${errPrefix}_url`); }}
-                                className="w-full bg-transparent border-b border-primary/20 focus:border-primary-container text-on-surface text-sm px-0 py-1 outline-none placeholder:text-on-surface-variant/40"
+                                className="field-input measured"
                               />
                             )}
                             {stepActionType === 'TypeText' && (
                               <input
-                                type="text" value={actionData.text} placeholder="Text to type"
+                                type="text"
+                                value={actionData.text}
+                                placeholder="Text to type"
                                 onChange={(e) => { updateStep(index, { ...step, action: { TypeText: { text: e.target.value } } }); clearError(`${errPrefix}_text`); }}
-                                className="w-full bg-transparent border-b border-primary/20 focus:border-primary-container text-on-surface text-sm px-0 py-1 outline-none placeholder:text-on-surface-variant/40"
+                                className="field-input"
                               />
                             )}
                             {stepActionType === 'LaunchApplication' && (
                               <input
-                                type="text" value={actionData.path} placeholder="C:\Program Files\app.exe"
+                                type="text"
+                                value={actionData.path}
+                                placeholder="C:\Program Files\app.exe"
                                 onChange={(e) => { updateStep(index, { ...step, action: { LaunchApplication: { path: e.target.value, args: actionData.args } } }); clearError(`${errPrefix}_path`); }}
-                                className="w-full bg-transparent border-b border-primary/20 focus:border-primary-container text-on-surface text-sm px-0 py-1 outline-none placeholder:text-on-surface-variant/40"
+                                className="field-input measured"
                               />
                             )}
                             {stepActionType === 'SystemCommand' && (
-                              <select
-                                value={actionData.command_type}
-                                onChange={(e) => updateStep(index, { ...step, action: { SystemCommand: { command_type: e.target.value as SystemCommandType } } })}
-                                className="bg-surface-container text-on-surface text-sm rounded px-2 py-1 outline-none border border-primary/20"
-                              >
-                                <optgroup label="Media"><option value={SystemCommandType.VolumeUp}>Volume Up</option><option value={SystemCommandType.VolumeDown}>Volume Down</option><option value={SystemCommandType.Mute}>Mute</option><option value={SystemCommandType.PlayPause}>Play/Pause</option><option value={SystemCommandType.NextTrack}>Next Track</option><option value={SystemCommandType.PreviousTrack}>Prev Track</option></optgroup>
-                                <optgroup label="System"><option value={SystemCommandType.Sleep}>Sleep</option><option value={SystemCommandType.Lock}>Lock Screen</option><option value={SystemCommandType.Shutdown}>Shutdown</option><option value={SystemCommandType.Restart}>Restart</option></optgroup>
-                                <optgroup label="Window"><option value={SystemCommandType.MinimizeWindow}>Minimize</option><option value={SystemCommandType.MaximizeWindow}>Maximize</option><option value={SystemCommandType.CloseWindow}>Close Window</option></optgroup>
-                                <optgroup label="Utilities"><option value={SystemCommandType.Screenshot}>Screenshot</option><option value={SystemCommandType.ClipboardCopy}>Copy</option><option value={SystemCommandType.ClipboardPaste}>Paste</option></optgroup>
-                              </select>
+                              <div className="relative">
+                                <select
+                                  value={actionData.command_type}
+                                  onChange={(e) => updateStep(index, { ...step, action: { SystemCommand: { command_type: e.target.value as SystemCommandType } } })}
+                                  className="field-input"
+                                >
+                                  <optgroup label="Media"><option value={SystemCommandType.VolumeUp}>Volume Up</option><option value={SystemCommandType.VolumeDown}>Volume Down</option><option value={SystemCommandType.Mute}>Mute</option><option value={SystemCommandType.PlayPause}>Play/Pause</option><option value={SystemCommandType.NextTrack}>Next Track</option><option value={SystemCommandType.PreviousTrack}>Prev Track</option></optgroup>
+                                  <optgroup label="System"><option value={SystemCommandType.Sleep}>Sleep</option><option value={SystemCommandType.Lock}>Lock Screen</option><option value={SystemCommandType.Shutdown}>Shutdown</option><option value={SystemCommandType.Restart}>Restart</option></optgroup>
+                                  <optgroup label="Window"><option value={SystemCommandType.MinimizeWindow}>Minimize</option><option value={SystemCommandType.MaximizeWindow}>Maximize</option><option value={SystemCommandType.CloseWindow}>Close Window</option></optgroup>
+                                  <optgroup label="Utilities"><option value={SystemCommandType.Screenshot}>Screenshot</option><option value={SystemCommandType.ClipboardCopy}>Copy</option><option value={SystemCommandType.ClipboardPaste}>Paste</option></optgroup>
+                                </select>
+                                <span className="material-symbols-outlined absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-muted text-base" aria-hidden="true">
+                                  expand_more
+                                </span>
+                              </div>
                             )}
                             {stepActionType === 'KeyboardShortcut' && (
                               <KeyboardShortcutEditor
@@ -333,18 +391,21 @@ const ActionEditor: FC<ActionEditorProps> = ({ source, profile, editingMapping, 
                                 onErrorClear={clearError}
                               />
                             )}
-                            <div className="flex items-center gap-2 mt-1">
-                              <span className="font-mono text-[9px] text-on-surface-variant uppercase">Delay</span>
+                            <div className="flex items-center gap-2">
+                              <label className="text-xs text-muted">Delay</label>
                               <input
-                                type="number" value={step.delay_ms} min="0" step="100"
+                                type="number"
+                                value={step.delay_ms}
+                                min="0"
+                                step="100"
                                 onChange={(e) => updateStep(index, { ...step, delay_ms: Number(e.target.value) })}
-                                className="w-20 bg-transparent border-b border-primary/20 text-on-surface text-xs px-0 py-0.5 outline-none text-right"
+                                className="field-input measured w-24 h-8 min-h-0 text-right text-xs"
                               />
-                              <span className="font-mono text-[9px] text-on-surface-variant">ms</span>
+                              <span className="measured text-xs text-muted">ms</span>
                             </div>
                             {Object.entries(formState.errors)
                               .filter(([field]) => field.startsWith(`${errPrefix}_`))
-                              .map(([field, message]) => <p key={field} className="text-xs text-error">{message}</p>)}
+                              .map(([field, message]) => <p key={field} role="alert" className="text-xs text-bad">{message}</p>)}
                           </div>
                         </div>
                       </div>
@@ -352,33 +413,29 @@ const ActionEditor: FC<ActionEditorProps> = ({ source, profile, editingMapping, 
                   })}
 
                   {formState.macroSteps.length === 0 && (
-                    <p className="text-xs text-on-surface-variant/60 italic ml-2">No additional steps yet. Click "+ Push Step" to add one.</p>
+                    <p className="text-xs text-muted">No additional steps yet. Choose an action from Add step above.</p>
                   )}
                 </div>
-                {formState.errors.macroSteps && <p className="text-xs text-error">{formState.errors.macroSteps}</p>}
+                {formState.errors.macroSteps && <p role="alert" className="text-xs text-bad">{formState.errors.macroSteps}</p>}
               </div>
             )}
 
             {formState.errors.general && (
-              <div data-testid="general-error" className="p-3 rounded-lg bg-error/10 border border-error/30 text-sm text-error">
+              <div data-testid="general-error" role="alert" className="p-3 rounded-control bg-bad-soft border border-bad text-sm text-bad">
                 {formState.errors.general}
               </div>
             )}
-
-            {/* Waveform decoration */}
-            <div className="flex items-center justify-center gap-1.5 opacity-20 h-8 overflow-hidden">
-              {[2,5,3,8,4,6,1,4,9,2,7].map((h, i) => (
-                <div key={i} className="w-1 bg-primary rounded-full" style={{ height: `${h * 4}px` }} />
-              ))}
-            </div>
           </div>
 
-          {/* ── Modal Footer ── */}
-          <div data-testid="action-editor-modal-footer" className="px-10 py-6 bg-black/60 border-t border-primary/10 flex items-center justify-between flex-shrink-0">
+          {/* Modal Footer */}
+          <div
+            data-testid="action-editor-modal-footer"
+            className="px-6 py-4 bg-paper-3 border-t border-rule flex items-center justify-between gap-4 flex-shrink-0"
+          >
             {editingMapping ? (
               <button
                 type="button"
-                className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-error/60 hover:text-error transition-all group"
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-control text-xs font-medium text-bad hover:bg-bad-soft whitespace-nowrap transition-colors"
                 onClick={async () => {
                   try {
                     await profileApi.deleteMapping(editingMapping.id);
@@ -388,22 +445,26 @@ const ActionEditor: FC<ActionEditorProps> = ({ source, profile, editingMapping, 
                   }
                 }}
               >
-                <span className="material-symbols-outlined text-sm group-hover:rotate-12 transition-transform">delete_forever</span>
-                PURGE_MAPPING
+                <span className="material-symbols-outlined text-base" aria-hidden="true">delete</span>
+                <span>Delete mapping</span>
               </button>
             ) : <div />}
-            <div className="flex gap-3 items-center">
-              <button
-                data-testid="action-editor-save-btn"
-                type="submit"
-                className="glow-button px-8 py-2.5 rounded-lg bg-gradient-to-r from-primary-container to-surface-tint text-on-primary-container font-bold text-sm hover:scale-105 active:scale-95 transition-all"
-              >Save</button>
+            <div className="flex gap-2 items-center">
               <button
                 data-testid="action-editor-cancel-btn"
                 type="button"
                 onClick={onClose}
-                className="px-6 py-2.5 rounded-lg border border-outline-variant/30 text-on-surface-variant hover:text-on-surface hover:border-outline-variant/60 font-bold text-sm transition-all"
-              >Cancel</button>
+                className="h-9 px-4 rounded-control border border-rule-2 bg-paper-2 text-ink-2 hover:text-ink hover:border-muted text-sm font-medium whitespace-nowrap transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                data-testid="action-editor-save-btn"
+                type="submit"
+                className="h-9 px-5 rounded-control bg-accent text-accent-ink hover:opacity-90 active:opacity-80 text-sm font-medium whitespace-nowrap transition-opacity"
+              >
+                Save
+              </button>
             </div>
           </div>
         </form>

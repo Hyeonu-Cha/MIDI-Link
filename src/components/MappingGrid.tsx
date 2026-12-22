@@ -1,9 +1,11 @@
-import { FC, useState, useEffect } from 'react';
+import { FC, useState, useEffect, useRef } from 'react';
 import { Profile, ActionMapping, Action, TriggerType } from '../types';
 import { MidiSource, TRIGGER_LABELS, mappingKey, sourceLabel } from '../utils/midi';
+import { useModalFocus } from '../hooks/useModalFocus';
 
 interface MappingGridProps {
   profile: Profile | null;
+  activeSourceKey?: string | null;
   onCreateMapping: (source: MidiSource) => void;
   onEditMapping?: (mapping: ActionMapping) => void;
   onDeleteMapping?: (mappingId: string) => void;
@@ -13,13 +15,9 @@ interface MappingGridProps {
 
 interface ActionInfo {
   icon: string;
+  category: string;
   description: string;
-  hoverBorder: string;
-  iconColor: string;
-  statusText: string;
-  statusColor: string;
-  barColor: string;
-  barWidth: string;
+  measured?: boolean;
 }
 
 function getActionInfo(action: Action): ActionInfo {
@@ -27,118 +25,78 @@ function getActionInfo(action: Action): ActionInfo {
     const { keys, modifiers } = action.KeyboardShortcut;
     return {
       icon: 'keyboard',
+      category: 'Keyboard shortcut',
       description: [...modifiers, ...keys].join(' + ') || 'No keys set',
-      hoverBorder: 'hover:border-primary-container/40',
-      iconColor: 'group-hover:text-primary-container',
-      statusText: 'Active',
-      statusColor: 'text-primary-container',
-      barColor: 'bg-primary-container',
-      barWidth: 'w-full',
+      measured: true,
     };
   }
   if ('LaunchApplication' in action) {
     const name = action.LaunchApplication.path.split(/[/\\]/).pop() || 'app';
     return {
       icon: 'launch',
-      description: `Launch ${name}`,
-      hoverBorder: 'hover:border-secondary',
-      iconColor: 'group-hover:text-secondary',
-      statusText: 'Ready',
-      statusColor: 'text-secondary',
-      barColor: 'bg-secondary',
-      barWidth: 'w-3/4',
+      category: 'Application',
+      description: name,
+      measured: true,
     };
   }
   if ('OpenUrl' in action) {
     return {
       icon: 'open_in_browser',
+      category: 'URL',
       description: action.OpenUrl.url || 'No URL set',
-      hoverBorder: 'hover:border-tertiary-container',
-      iconColor: 'group-hover:text-tertiary-container',
-      statusText: 'Standby',
-      statusColor: 'text-tertiary-container',
-      barColor: 'bg-tertiary-container',
-      barWidth: 'w-1/2',
+      measured: true,
     };
   }
   if ('TypeText' in action) {
     const preview = action.TypeText.text.length > 24 ? action.TypeText.text.slice(0, 24) + '…' : action.TypeText.text;
     return {
       icon: 'keyboard_alt',
+      category: 'Type text',
       description: `"${preview}"`,
-      hoverBorder: 'hover:border-secondary',
-      iconColor: 'group-hover:text-secondary',
-      statusText: 'Ready',
-      statusColor: 'text-secondary',
-      barColor: 'bg-secondary',
-      barWidth: 'w-2/3',
     };
   }
   if ('MouseClick' in action) {
     const { button, x, y } = action.MouseClick;
     return {
       icon: 'mouse',
+      category: 'Mouse click',
       description: `${button} click at (${x}, ${y})`,
-      hoverBorder: 'hover:border-primary-container/40',
-      iconColor: 'group-hover:text-primary-container',
-      statusText: 'Active',
-      statusColor: 'text-primary-container',
-      barColor: 'bg-primary-container',
-      barWidth: 'w-full',
+      measured: true,
     };
   }
   if ('SystemCommand' in action) {
     const label = action.SystemCommand.command_type.replace(/([A-Z])/g, ' $1').trim();
     return {
       icon: 'bolt',
+      category: 'System command',
       description: label,
-      hoverBorder: 'hover:border-error',
-      iconColor: 'group-hover:text-error',
-      statusText: 'Idle',
-      statusColor: 'text-on-surface-variant',
-      barColor: 'bg-error',
-      barWidth: 'w-0',
     };
   }
   if ('MultiStepMacro' in action) {
     const n = action.MultiStepMacro.steps.length;
     return {
       icon: 'layers',
-      description: `${n} step macro`,
-      hoverBorder: 'hover:border-secondary',
-      iconColor: 'group-hover:text-secondary',
-      statusText: 'Ready',
-      statusColor: 'text-secondary',
-      barColor: 'bg-secondary',
-      barWidth: 'w-1/2',
+      category: 'Macro',
+      description: `${n} step${n !== 1 ? 's' : ''}`,
     };
   }
   if ('ScriptExecution' in action) {
     return {
       icon: 'terminal',
+      category: 'Script',
       description: `${action.ScriptExecution.script_type} script`,
-      hoverBorder: 'hover:border-error',
-      iconColor: 'group-hover:text-error',
-      statusText: 'Idle',
-      statusColor: 'text-on-surface-variant',
-      barColor: 'bg-error',
-      barWidth: 'w-0',
     };
   }
   return {
     icon: 'settings',
+    category: 'Unknown',
     description: 'Unknown action',
-    hoverBorder: 'hover:border-outline-variant',
-    iconColor: '',
-    statusText: 'Unknown',
-    statusColor: 'text-on-surface-variant',
-    barColor: 'bg-outline-variant',
-    barWidth: 'w-0',
   };
 }
 
 const MappingGrid: FC<MappingGridProps> = ({
   profile,
+  activeSourceKey,
   onCreateMapping,
   onEditMapping,
   onDeleteMapping,
@@ -150,6 +108,12 @@ const MappingGrid: FC<MappingGridProps> = ({
   const [selectedTrigger, setSelectedTrigger] = useState(TriggerType.Note);
   const [selectedMidiValue, setSelectedMidiValue] = useState(60);
   const [midiError, setMidiError] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState<ActionMapping | null>(null);
+  const deleteDialogRef = useRef<HTMLDivElement>(null);
+  const selectorDialogRef = useRef<HTMLDivElement>(null);
+
+  useModalFocus(Boolean(confirmDelete), deleteDialogRef);
+  useModalFocus(showMidiSelector, selectorDialogRef);
 
   useEffect(() => {
     if (requestSelector) {
@@ -159,7 +123,18 @@ const MappingGrid: FC<MappingGridProps> = ({
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestSelector]);
-  const [confirmDelete, setConfirmDelete] = useState<ActionMapping | null>(null);
+
+  useEffect(() => {
+    if (!showMidiSelector && !confirmDelete) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (showMidiSelector) setShowMidiSelector(false);
+        if (confirmDelete) setConfirmDelete(null);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [showMidiSelector, confirmDelete]);
 
   const handleManualMapping = () => {
     const inRange = (n: number, min: number, max: number) => Number.isInteger(n) && n >= min && n <= max;
@@ -184,10 +159,10 @@ const MappingGrid: FC<MappingGridProps> = ({
 
   if (!profile) {
     return (
-      <div data-testid="no-profile" className="flex flex-col items-center justify-center py-24 text-center">
-        <span className="material-symbols-outlined text-5xl text-outline-variant mb-4">settings_input_component</span>
-        <p className="text-on-surface font-bold text-lg mb-1">No profile selected</p>
-        <p className="text-on-surface-variant text-sm">Select or create a profile to start mapping</p>
+      <div data-testid="no-profile" className="rounded-panel border border-rule bg-paper-2 flex flex-col items-center justify-center py-20 px-6 text-center gap-2">
+        <span className="material-symbols-outlined text-3xl text-muted mb-1" aria-hidden="true">settings_input_component</span>
+        <p className="text-ink font-medium text-base">No profile selected</p>
+        <p className="text-muted text-sm">Select or create a profile to start mapping controls.</p>
       </div>
     );
   }
@@ -197,182 +172,271 @@ const MappingGrid: FC<MappingGridProps> = ({
       ? a.midi_channel - b.midi_channel
       : a.midi_note_or_cc - b.midi_note_or_cc || a.trigger_type.localeCompare(b.trigger_type)
   );
-  const emptySlots = 1;
+  // Expand the Add Mapping cell so the final row has no exposed hairline gap block.
+  const mdSpan = mappings.length % 2 === 0 ? 'md:col-span-2' : 'md:col-span-1';
+  const lgSpan =
+    mappings.length % 3 === 0
+      ? 'lg:col-span-3'
+      : mappings.length % 3 === 1
+        ? 'lg:col-span-2'
+        : 'lg:col-span-1';
 
   return (
     <>
-      <div data-testid="mapping-grid" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      <div data-testid="mapping-grid" className="patchbay-grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
 
-        {/* Filled mapping cards */}
         {mappings.map((mapping) => {
           const info = getActionInfo(mapping.action);
+          const source: MidiSource = {
+            channel: mapping.midi_channel,
+            trigger: mapping.trigger_type,
+            number: mapping.midi_note_or_cc,
+          };
+          const isTriggered = activeSourceKey === mappingKey(source);
+
           return (
             <div
               data-testid="mapping-card"
               key={mapping.id}
-              className={`group relative bg-surface-container-low rounded-xl p-6 transition-all duration-300 hover:bg-surface-container-high border-b-4 border-transparent ${info.hoverBorder} cursor-pointer`}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return;
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onEditMapping?.(mapping);
+                }
+              }}
+              className={`group relative flex flex-col justify-between gap-4 p-5 cursor-pointer transition-colors duration-150 min-h-[144px] ${
+                isTriggered
+                  ? 'bg-cool-soft'
+                  : 'bg-paper-2 hover:bg-paper-3'
+              }`}
               onClick={() => onEditMapping?.(mapping)}
             >
-              <div className="flex justify-between items-start mb-4">
-                <div className={`p-3 rounded-lg bg-surface-container-highest transition-colors ${info.iconColor}`}>
-                  <span className="material-symbols-outlined">{info.icon}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-mono text-on-surface-variant bg-surface-container-lowest px-2 py-1 rounded">
-                    {sourceLabel({ channel: mapping.midi_channel, trigger: mapping.trigger_type, number: mapping.midi_note_or_cc })}
-                  </span>
-                  <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <button
-                      data-testid="mapping-edit-btn"
-                      className="p-1 hover:text-primary transition-colors"
-                      onClick={(e) => { e.stopPropagation(); onEditMapping?.(mapping); }}
-                      title="Edit"
-                    >
-                      <span className="material-symbols-outlined text-sm text-on-surface-variant hover:text-primary">edit</span>
-                    </button>
-                    <button
-                      data-testid="mapping-delete-btn"
-                      className="p-1 hover:text-error transition-colors"
-                      onClick={(e) => { e.stopPropagation(); setConfirmDelete(mapping); }}
-                      title="Delete"
-                    >
-                      <span className="material-symbols-outlined text-sm text-on-surface-variant hover:text-error">delete</span>
-                    </button>
-                  </div>
+              <div className="flex items-start justify-between gap-2">
+                <span className="measured text-xs text-cool bg-cool-soft border border-rule px-2 py-0.5 rounded-chip whitespace-nowrap">
+                  {sourceLabel(source)}
+                </span>
+                <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+                  <button
+                    data-testid="mapping-edit-btn"
+                    type="button"
+                    className="h-7 w-7 inline-flex items-center justify-center rounded-control text-muted hover:text-ink hover:bg-paper-2 transition-colors"
+                    onClick={(e) => { e.stopPropagation(); onEditMapping?.(mapping); }}
+                    title="Edit"
+                    aria-label={`Edit ${mapping.name}`}
+                  >
+                    <span className="material-symbols-outlined text-base" aria-hidden="true">edit</span>
+                  </button>
+                  <button
+                    data-testid="mapping-delete-btn"
+                    type="button"
+                    className="h-7 w-7 inline-flex items-center justify-center rounded-control text-muted hover:text-bad hover:bg-bad-soft transition-colors"
+                    onClick={(e) => { e.stopPropagation(); setConfirmDelete(mapping); }}
+                    title="Delete"
+                    aria-label={`Delete ${mapping.name}`}
+                  >
+                    <span className="material-symbols-outlined text-base" aria-hidden="true">delete</span>
+                  </button>
                 </div>
               </div>
-              <h3 className="text-lg font-bold text-on-surface mb-1">{mapping.name}</h3>
-              <p className="text-xs text-on-surface-variant mb-6 truncate">{info.description}</p>
-              <div className="flex items-center gap-4">
-                <div className="flex-1 h-1 bg-surface-container-lowest rounded-full overflow-hidden">
-                  <div className={`${info.barWidth} h-full ${info.barColor} transition-all`} />
-                </div>
-                <span className={`text-[10px] font-bold uppercase tracking-widest ${info.statusColor}`}>{info.statusText}</span>
+
+              <div className="space-y-1 min-w-0">
+                <h3 className="text-base font-medium text-ink leading-snug truncate">{mapping.name}</h3>
+                <p className={`text-xs text-ink-2 truncate ${info.measured ? 'measured' : ''}`}>
+                  {info.description}
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-3 border-t border-rule text-xs text-muted">
+                <span className="inline-flex items-center gap-1.5 min-w-0">
+                  <span className="material-symbols-outlined text-sm" aria-hidden="true">{info.icon}</span>
+                  <span className="truncate">{info.category}</span>
+                </span>
+                {mapping.trigger_type === TriggerType.ControlChange && (
+                  <span className="measured text-xs text-muted whitespace-nowrap">&ge; 64</span>
+                )}
               </div>
             </div>
           );
         })}
 
-        {/* Empty "Add Mapping" slots */}
-        {Array.from({ length: emptySlots }, (_, i) => (
-          <div
-            data-testid="mapping-slot-empty"
-            key={`empty-${i}`}
-            className="border-2 border-dashed border-outline-variant/30 rounded-xl p-6 flex flex-col items-center justify-center gap-4 group cursor-pointer hover:border-primary-container/40 hover:bg-primary-container/5 transition-all"
-            onClick={() => { setShowMidiSelector(true); setMidiError(''); }}
-          >
-            <div className="w-12 h-12 rounded-full border border-outline-variant/30 flex items-center justify-center group-hover:bg-primary-container group-hover:border-primary-container group-hover:text-on-primary-container transition-all">
-              <span className="material-symbols-outlined">add</span>
-            </div>
-            <div className="text-center">
-              <p className="font-bold text-on-surface-variant group-hover:text-on-surface transition-colors">Add Mapping</p>
-              <p className="text-[10px] uppercase tracking-widest text-on-surface-variant/60">New MIDI Interaction</p>
-            </div>
-          </div>
-        ))}
+        {/* Add Mapping cell integrated into the patchbay grid */}
+        <button
+          data-testid="mapping-slot-empty"
+          type="button"
+          className={`bg-paper-2 hover:bg-paper-3 p-5 flex flex-col items-center justify-center gap-1.5 min-h-[144px] cursor-pointer transition-colors text-muted hover:text-ink ${mdSpan} ${lgSpan}`}
+          onClick={() => { setShowMidiSelector(true); setMidiError(''); }}
+        >
+          <span className="material-symbols-outlined text-2xl" aria-hidden="true">add</span>
+          <span className="text-sm font-medium text-ink-2">Add Mapping</span>
+          <span className="text-xs text-muted">Assign a note, CC, or program change</span>
+        </button>
       </div>
 
-      {/* ── Delete Confirmation Modal ── */}
+      {/* Delete Confirmation Modal */}
       {confirmDelete && (
-        <div data-testid="mapping-delete-modal-overlay" className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-background/80 backdrop-blur-md">
-          <div data-testid="mapping-delete-modal" className="w-full max-w-sm cyber-panel rounded-xl border border-outline-variant/20 overflow-hidden">
-            <div className="px-6 py-5 border-b border-outline-variant/10 flex justify-between items-center bg-surface-container">
-              <h3 className="font-bold text-on-surface">Delete Mapping</h3>
-              <button className="text-on-surface-variant hover:text-on-surface" onClick={() => setConfirmDelete(null)}>
-                <span className="material-symbols-outlined">close</span>
+        <div
+          data-testid="mapping-delete-modal-overlay"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim"
+        >
+          <div
+            ref={deleteDialogRef}
+            data-testid="mapping-delete-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-mapping-heading"
+            tabIndex={-1}
+            className="w-full max-w-sm bg-paper-2 rounded-panel border border-rule-2 overflow-hidden"
+          >
+            <div className="px-5 py-4 border-b border-rule flex justify-between items-center">
+              <h3 id="delete-mapping-heading" className="text-base font-medium text-ink">Delete Mapping</h3>
+              <button
+                type="button"
+                aria-label="Close modal"
+                className="h-8 w-8 inline-flex items-center justify-center rounded-control text-muted hover:text-ink transition-colors"
+                onClick={() => setConfirmDelete(null)}
+              >
+                <span className="material-symbols-outlined text-lg" aria-hidden="true">close</span>
               </button>
             </div>
-            <div className="p-6">
-              <p className="text-sm text-on-surface-variant mb-1">Are you sure you want to delete</p>
-              <p className="font-bold text-on-surface mb-4">"{confirmDelete.name}"?</p>
-              <p className="text-xs text-on-surface-variant mb-6">This cannot be undone.</p>
-              <div className="flex gap-3 justify-end">
+            <div className="p-5 space-y-5">
+              <div className="space-y-1">
+                <p className="text-sm text-ink-2">
+                  Are you sure you want to delete <span className="font-medium text-ink">“{confirmDelete.name}”</span>?
+                </p>
+                <p className="text-xs text-muted">This cannot be undone.</p>
+              </div>
+              <div className="flex gap-2 justify-end">
                 <button
                   data-testid="mapping-delete-cancel"
-                  className="px-4 py-2 text-sm font-bold text-on-surface-variant hover:text-on-surface transition-colors"
+                  type="button"
+                  className="h-9 px-4 rounded-control border border-rule-2 bg-paper-2 text-ink-2 hover:text-ink hover:border-muted text-sm font-medium whitespace-nowrap transition-colors"
                   onClick={() => setConfirmDelete(null)}
-                >Cancel</button>
+                >
+                  Cancel
+                </button>
                 <button
                   data-testid="mapping-delete-confirm"
-                  className="px-4 py-2 text-sm font-bold bg-error/20 text-error border border-error/30 rounded-lg hover:bg-error/30 transition-colors"
+                  type="button"
+                  className="h-9 px-4 rounded-control bg-bad-soft text-bad border border-bad hover:opacity-90 text-sm font-medium whitespace-nowrap transition-opacity"
                   onClick={() => { onDeleteMapping?.(confirmDelete.id); setConfirmDelete(null); }}
-                >Delete</button>
+                >
+                  Delete
+                </button>
               </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* ── MIDI Value Selector Modal ── */}
+      {/* MIDI Source Selector Modal */}
       {showMidiSelector && (
-        <div data-testid="midi-selector-modal-overlay" className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-background/80 backdrop-blur-md">
-          <div data-testid="midi-selector-modal" className="w-full max-w-sm cyber-panel rounded-xl border border-primary/20 overflow-hidden">
-            <div className="px-6 py-5 border-b border-primary/10 flex justify-between items-center bg-black/40">
-              <div>
-                <span className="font-mono text-[9px] font-bold uppercase tracking-widest text-primary/60 block mb-1">Signal Routing</span>
-                <h3 className="font-bold text-on-surface">Assign MIDI Source</h3>
-              </div>
-              <button className="text-on-surface-variant hover:text-on-surface" onClick={() => setShowMidiSelector(false)}>
-                <span className="material-symbols-outlined">close</span>
+        <div
+          data-testid="midi-selector-modal-overlay"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim"
+        >
+          <div
+            ref={selectorDialogRef}
+            data-testid="midi-selector-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="assign-midi-heading"
+            tabIndex={-1}
+            className="w-full max-w-sm bg-paper-2 rounded-panel border border-rule-2 overflow-hidden"
+          >
+            <div className="px-5 py-4 border-b border-rule flex justify-between items-center">
+              <h3 id="assign-midi-heading" className="text-base font-medium text-ink">Assign MIDI Source</h3>
+              <button
+                type="button"
+                aria-label="Close modal"
+                className="h-8 w-8 inline-flex items-center justify-center rounded-control text-muted hover:text-ink transition-colors"
+                onClick={() => setShowMidiSelector(false)}
+              >
+                <span className="material-symbols-outlined text-lg" aria-hidden="true">close</span>
               </button>
             </div>
-            <div className="p-6 space-y-5">
-              <div className="space-y-2">
-                <label className="font-mono text-[10px] font-bold uppercase tracking-widest text-primary/60">MIDI Channel (1–16)</label>
+            <div className="p-5 space-y-4">
+              <div className="space-y-1.5">
+                <label htmlFor="midi-channel" className="block text-xs font-medium text-muted">MIDI channel (1 to 16)</label>
                 <input
+                  id="midi-channel"
                   data-testid="midi-channel-input"
-                  type="number" min="1" max="16" value={selectedChannel}
+                  type="number"
+                  min="1"
+                  max="16"
+                  value={selectedChannel}
                   onChange={(e) => { setSelectedChannel(Number(e.target.value)); setMidiError(''); }}
-                  className="w-full bg-surface-container-high border border-outline-variant/30 focus:border-primary-container text-on-surface text-sm px-3 py-1.5 rounded-lg outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                  className="field-input measured"
                 />
               </div>
-              <div className="space-y-2">
-                <label htmlFor="midi-trigger" className="font-mono text-[10px] font-bold uppercase tracking-widest text-primary/60">Message Type</label>
-                <select
-                  id="midi-trigger"
-                  data-testid="midi-trigger-select"
-                  value={selectedTrigger}
-                  onChange={(e) => { setSelectedTrigger(e.target.value as TriggerType); setMidiError(''); }}
-                  className="w-full bg-surface-container-high border border-outline-variant/30 focus:border-primary-container text-on-surface text-sm px-3 py-1.5 rounded-lg outline-none cursor-pointer"
-                >
-                  <option value={TriggerType.Note}>Note (key or pad)</option>
-                  <option value={TriggerType.ControlChange}>Control Change (button, knob or fader)</option>
-                  <option value={TriggerType.ProgramChange}>Program Change</option>
-                </select>
+              <div className="space-y-1.5">
+                <label htmlFor="midi-trigger" className="block text-xs font-medium text-muted">Message type</label>
+                <div className="relative">
+                  <select
+                    id="midi-trigger"
+                    data-testid="midi-trigger-select"
+                    value={selectedTrigger}
+                    onChange={(e) => { setSelectedTrigger(e.target.value as TriggerType); setMidiError(''); }}
+                    className="field-input"
+                  >
+                    <option value={TriggerType.Note}>Note (key or pad)</option>
+                    <option value={TriggerType.ControlChange}>Control Change (button, knob or fader)</option>
+                    <option value={TriggerType.ProgramChange}>Program Change</option>
+                  </select>
+                  <span className="material-symbols-outlined absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-muted text-base" aria-hidden="true">
+                    expand_more
+                  </span>
+                </div>
                 {selectedTrigger === TriggerType.ControlChange && (
-                  <p className="text-[10px] text-on-surface-variant">Runs once each time the control rises to 64 or higher.</p>
+                  <p className="text-xs text-muted">Runs once each time the control rises to 64 or higher.</p>
                 )}
               </div>
-              <div className="space-y-2">
-                <label className="font-mono text-[10px] font-bold uppercase tracking-widest text-primary/60">MIDI Value (0–127)</label>
+              <div className="space-y-1.5">
+                <label htmlFor="midi-value" className="block text-xs font-medium text-muted">MIDI value (0 to 127)</label>
                 <input
+                  id="midi-value"
                   data-testid="midi-value-input"
-                  type="number" min="0" max="127" value={selectedMidiValue}
+                  type="number"
+                  min="0"
+                  max="127"
+                  value={selectedMidiValue}
                   onChange={(e) => { setSelectedMidiValue(Number(e.target.value)); setMidiError(''); }}
-                  className="w-full bg-surface-container-high border border-outline-variant/30 focus:border-primary-container text-on-surface text-sm px-3 py-1.5 rounded-lg outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                  className="field-input measured"
                 />
                 <input
                   data-testid="midi-value-slider"
-                  type="range" min="0" max="127" value={selectedMidiValue}
+                  type="range"
+                  min="0"
+                  max="127"
+                  value={selectedMidiValue}
                   onChange={(e) => { setSelectedMidiValue(Number(e.target.value)); setMidiError(''); }}
-                  className="w-full accent-primary-container mt-1"
+                  className="w-full accent-accent mt-1 cursor-pointer"
                 />
-                <p className="font-mono text-[10px] text-on-surface-variant">
-                  Channel {selectedChannel} · {TRIGGER_LABELS[selectedTrigger]} {selectedMidiValue} — the MIDI Monitor shows what your controller sends
+                <p className="text-xs text-muted">
+                  Channel <span className="measured text-ink-2">{selectedChannel}</span>, {TRIGGER_LABELS[selectedTrigger]}{' '}
+                  <span className="measured text-ink-2">{selectedMidiValue}</span>. Press a control to read its value in Live MIDI.
                 </p>
               </div>
-              {midiError && <p data-testid="midi-selector-error" className="text-xs text-error">{midiError}</p>}
-              <div className="flex gap-3 justify-end pt-2">
+              {midiError && <p data-testid="midi-selector-error" role="alert" className="text-xs text-bad">{midiError}</p>}
+              <div className="flex gap-2 justify-end pt-1">
                 <button
                   data-testid="midi-selector-cancel"
-                  className="px-4 py-2 text-sm font-bold text-on-surface-variant hover:text-on-surface transition-colors"
+                  type="button"
+                  className="h-9 px-4 rounded-control border border-rule-2 bg-paper-2 text-ink-2 hover:text-ink hover:border-muted text-sm font-medium whitespace-nowrap transition-colors"
                   onClick={() => setShowMidiSelector(false)}
-                >Cancel</button>
+                >
+                  Cancel
+                </button>
                 <button
                   data-testid="midi-selector-assign"
-                  className="glow-button px-6 py-2 rounded-lg bg-gradient-to-r from-primary-container to-surface-tint text-on-primary-container font-bold text-sm hover:scale-105 active:scale-95 transition-all"
+                  type="button"
+                  className="h-9 px-4 rounded-control bg-accent text-accent-ink hover:opacity-90 active:opacity-80 text-sm font-medium whitespace-nowrap transition-opacity"
                   onClick={handleManualMapping}
-                >Assign</button>
+                >
+                  Assign
+                </button>
               </div>
             </div>
           </div>
