@@ -397,7 +397,7 @@ const ActionEditor: FC<ActionEditorProps> = ({ source, profile, editingMapping, 
                                 type="number"
                                 value={step.delay_ms}
                                 min="0"
-                                step="100"
+                                step="1"
                                 onChange={(e) => updateStep(index, { ...step, delay_ms: Number(e.target.value) })}
                                 className="field-input measured w-24 h-8 min-h-0 text-right text-xs"
                               />
