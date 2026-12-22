@@ -52,3 +52,8 @@ NOTES.md
 playwright-report/
 test-results/
 .playwright/
+
+# Hallmark design skill (local tooling)
+.agents/
+.hallmark/
+skills-lock.json

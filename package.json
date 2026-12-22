@@ -45,7 +45,6 @@
     "@fontsource/host-grotesk": "^5.3.1",
     "@tauri-apps/api": "^2.10.1",
     "@tauri-apps/plugin-dialog": "^2.6.0",
-    "@tauri-apps/plugin-opener": "^2",
     "material-symbols": "^0.44.8",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
