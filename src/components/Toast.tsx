@@ -14,7 +14,7 @@ interface ToastContainerProps {
 }
 
 const ToastContainer: FC<ToastContainerProps> = ({ toasts, onDismiss }) => (
-  <div data-testid="toast-container" className="fixed bottom-4 right-4 z-[10000] flex flex-col gap-2 max-w-sm">
+  <div data-testid="toast-container" className="fixed bottom-4 right-4 z-[60] flex flex-col gap-2 max-w-sm">
     {toasts.map((toast) => (
       <ToastItem key={toast.id} toast={toast} onDismiss={onDismiss} />
     ))}
@@ -22,9 +22,9 @@ const ToastContainer: FC<ToastContainerProps> = ({ toasts, onDismiss }) => (
 );
 
 const typeStyles: Record<ToastMessage['type'], string> = {
-  error:   'bg-[#991b1b] text-[#fecaca] border border-[#dc2626]',
-  success: 'bg-[#166534] text-[#bbf7d0] border border-[#22c55e]',
-  info:    'bg-[#1e3a5f] text-[#bfdbfe] border border-[#3b82f6]',
+  error:   'bg-bad-soft text-bad border border-bad',
+  success: 'bg-ok-soft text-ok border border-ok',
+  info:    'bg-cool-soft text-cool border border-cool',
 };
 
 const ToastItem: FC<{ toast: ToastMessage; onDismiss: (id: number) => void }> = ({ toast, onDismiss }) => {
@@ -37,11 +37,19 @@ const ToastItem: FC<{ toast: ToastMessage; onDismiss: (id: number) => void }> = 
     <div
       data-testid="toast"
       data-toast-type={toast.type}
-      className={`toast-animate flex items-center justify-between gap-3 px-4 py-3 rounded-lg cursor-pointer shadow-[0_4px_12px_rgba(0,0,0,0.3)] ${typeStyles[toast.type]}`}
+      role={toast.type === 'error' ? 'alert' : 'status'}
+      className={`toast-animate flex items-center justify-between gap-3 px-4 py-3 rounded-control cursor-pointer shadow-toast ${typeStyles[toast.type]}`}
       onClick={() => onDismiss(toast.id)}
     >
       <span className="text-xs flex-1">{toast.text}</span>
-      <button className="text-inherit opacity-60 hover:opacity-100 text-base leading-none">&times;</button>
+      <button
+        type="button"
+        aria-label="Dismiss notification"
+        className="text-inherit opacity-75 hover:opacity-100 leading-none"
+        onClick={(e) => { e.stopPropagation(); onDismiss(toast.id); }}
+      >
+        <span className="material-symbols-outlined text-base" aria-hidden="true">close</span>
+      </button>
     </div>
   );
 };

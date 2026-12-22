@@ -137,7 +137,7 @@ describe('Full Mapping Flow', () => {
     fireEvent.click(screen.getByText('Assign'));
 
     await waitFor(() => {
-      expect(screen.getByText('SIGNAL ENGINE // MAPPING_v2.0')).toBeInTheDocument();
+      expect(screen.getByTestId('action-editor-modal')).toBeInTheDocument();
     });
   });
 

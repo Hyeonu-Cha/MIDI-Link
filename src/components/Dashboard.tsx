@@ -1,7 +1,7 @@
 import { FC, useEffect, useState, useRef, useCallback } from 'react';
-import { Profile, MidiEvent, ActionMapping } from '../types';
+import { Profile, MidiEvent, MidiMessageType, TriggerType, ActionMapping } from '../types';
 import { midiApi, profileApi } from '../services/api';
-import { MidiSource } from '../utils/midi';
+import { MidiSource, mappingKey } from '../utils/midi';
 import { listen } from '@tauri-apps/api/event';
 import { getVersion } from '@tauri-apps/api/app';
 import MidiMonitor from './MidiMonitor';
@@ -10,41 +10,70 @@ import MappingGrid from './MappingGrid';
 import ActionEditor from './ActionEditor';
 import ToastContainer, { useToast } from './Toast';
 
+function eventToSourceKey(event: MidiEvent): string | null {
+  switch (event.message_type) {
+    case MidiMessageType.NoteOn:
+      return mappingKey({ channel: event.channel, trigger: TriggerType.Note, number: event.data1 });
+    case MidiMessageType.ControlChange:
+      return mappingKey({ channel: event.channel, trigger: TriggerType.ControlChange, number: event.data1 });
+    case MidiMessageType.ProgramChange:
+      return mappingKey({ channel: event.channel, trigger: TriggerType.ProgramChange, number: event.data1 });
+    default:
+      return null;
+  }
+}
+
 const Dashboard: FC = () => {
   const [midiEnabled, setMidiEnabled] = useState(false);
+  const [connectedDevices, setConnectedDevices] = useState<string[]>([]);
   const [midiReconnecting, setMidiReconnecting] = useState(false);
   const [activeProfile, setActiveProfile] = useState<Profile | null>(null);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [appVersion, setAppVersion] = useState('');
   const [lastMidiEvent, setLastMidiEvent] = useState<MidiEvent | null>(null);
+  const [activeSourceKey, setActiveSourceKey] = useState<string | null>(null);
   /** What the open action editor maps, or null when it is closed. */
   const [selectedSource, setSelectedSource] = useState<MidiSource | null>(null);
   const [editingMapping, setEditingMapping] = useState<ActionMapping | null>(null);
-  const [showProfileSelector, setShowProfileSelector] = useState(false);
   const [triggerMidiSelector, setTriggerMidiSelector] = useState(false);
+  const [mobileBenchOpen, setMobileBenchOpen] = useState(false);
   const { toasts, addToast, dismissToast } = useToast();
   const lastMidiUpdateRef = useRef(0);
   const pendingMidiRef = useRef<MidiEvent | null>(null);
   const midiRafRef = useRef<number | null>(null);
+  const activeKeyTimerRef = useRef<number | null>(null);
+
+  const applyMidiEvent = useCallback((event: MidiEvent) => {
+    setLastMidiEvent(event);
+    const key = eventToSourceKey(event);
+    if (key) {
+      setActiveSourceKey(key);
+      if (activeKeyTimerRef.current !== null) window.clearTimeout(activeKeyTimerRef.current);
+      activeKeyTimerRef.current = window.setTimeout(() => {
+        setActiveSourceKey(null);
+        activeKeyTimerRef.current = null;
+      }, 600);
+    }
+  }, []);
 
   const throttledSetMidiEvent = useCallback((event: MidiEvent) => {
     const now = Date.now();
     pendingMidiRef.current = event;
     if (now - lastMidiUpdateRef.current >= 50) {
       lastMidiUpdateRef.current = now;
-      setLastMidiEvent(event);
+      applyMidiEvent(event);
       pendingMidiRef.current = null;
     } else if (!midiRafRef.current) {
       midiRafRef.current = requestAnimationFrame(() => {
         if (pendingMidiRef.current) {
-          setLastMidiEvent(pendingMidiRef.current);
+          applyMidiEvent(pendingMidiRef.current);
           lastMidiUpdateRef.current = Date.now();
           pendingMidiRef.current = null;
         }
         midiRafRef.current = null;
       });
     }
-  }, []);
+  }, [applyMidiEvent]);
 
   useEffect(() => {
     const unlisten = listen<MidiEvent>('midi-event', (event) => {
@@ -53,6 +82,7 @@ const Dashboard: FC = () => {
     return () => {
       unlisten.then((fn) => fn());
       if (midiRafRef.current) cancelAnimationFrame(midiRafRef.current);
+      if (activeKeyTimerRef.current !== null) window.clearTimeout(activeKeyTimerRef.current);
     };
   }, [throttledSetMidiEvent]);
 
@@ -60,6 +90,15 @@ const Dashboard: FC = () => {
     const unlisten = listen<string>('action-error', (event) => addToast(event.payload, 'error'));
     return () => { unlisten.then((fn) => fn()); };
   }, [addToast]);
+
+  useEffect(() => {
+    if (!mobileBenchOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileBenchOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [mobileBenchOpen]);
 
   const refreshProfiles = async () => {
     try {
@@ -74,10 +113,13 @@ const Dashboard: FC = () => {
   const enableMidi = async () => {
     try {
       const devices = await midiApi.initializeMidi();
-      setMidiEnabled(devices.length > 0);
+      const list = Array.isArray(devices) ? devices : [];
+      setConnectedDevices(list);
+      setMidiEnabled(list.length > 0);
     } catch (error) {
       console.error('Failed to enable MIDI:', error);
       addToast(`Failed to enable MIDI: ${error}`, 'error');
+      setConnectedDevices([]);
       setMidiEnabled(false);
     }
   };
@@ -121,7 +163,8 @@ const Dashboard: FC = () => {
   const handleDeleteMapping = async (mappingId: string) => {
     try {
       await profileApi.deleteMapping(mappingId);
-      await refreshProfiles();
+      const active = await profileApi.getActiveProfile();
+      setActiveProfile(active);
     } catch (error) {
       console.error('Failed to delete mapping:', error);
       addToast('Failed to delete mapping.', 'error');
@@ -132,6 +175,7 @@ const Dashboard: FC = () => {
     if (!midiEnabled) return enableMidi();
     try {
       await midiApi.stopMidi();
+      setConnectedDevices([]);
       setMidiEnabled(false);
     } catch (error) {
       console.error('Failed to disable MIDI:', error);
@@ -143,10 +187,13 @@ const Dashboard: FC = () => {
     setMidiReconnecting(true);
     try {
       const devices = await midiApi.reconnectMidi();
-      setMidiEnabled(devices.length > 0);
+      const list = Array.isArray(devices) ? devices : [];
+      setConnectedDevices(list);
+      setMidiEnabled(list.length > 0);
     } catch (error) {
       console.error('Failed to reconnect MIDI:', error);
       addToast('Failed to reconnect MIDI devices.', 'error');
+      setConnectedDevices([]);
       setMidiEnabled(false);
     } finally {
       setMidiReconnecting(false);
@@ -154,141 +201,209 @@ const Dashboard: FC = () => {
   };
 
   const totalMappings = activeProfile ? Object.keys(activeProfile.mappings).length : 0;
+  const deviceLabel =
+    midiEnabled && connectedDevices.length > 0
+      ? connectedDevices.length > 1
+        ? `${connectedDevices[0]} +${connectedDevices.length - 1}`
+        : connectedDevices[0]
+      : midiEnabled
+        ? 'MIDI connected'
+        : 'No MIDI device';
+
+  const benchSections = (
+    <>
+      <div className="p-4 space-y-3">
+        <h2 className="text-xs font-medium text-muted">Profile Select</h2>
+        <ProfileSelector
+          profiles={profiles}
+          activeProfile={activeProfile}
+          onProfileChange={handleProfileChange}
+          onProfilesChanged={refreshProfiles}
+        />
+      </div>
+
+      <div className="mt-auto border-t border-rule p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-muted">Hardware</span>
+          <button
+            data-testid="reconnect-btn"
+            type="button"
+            className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-control border border-rule-2 bg-paper-2 text-ink-2 hover:text-ink hover:border-muted text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-55 disabled:cursor-not-allowed"
+            onClick={handleReconnectMidi}
+            disabled={midiReconnecting}
+          >
+            <span className={`material-symbols-outlined text-sm ${midiReconnecting ? 'animate-spin' : ''}`} aria-hidden="true">refresh</span>
+            <span>{midiReconnecting ? 'Reconnecting…' : 'Reconnect'}</span>
+          </button>
+        </div>
+
+        <div className="rounded-panel border border-rule bg-paper-3 p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-muted">Live MIDI</span>
+            {lastMidiEvent && (
+              <span className="measured text-xs text-cool">
+                Ch {String(lastMidiEvent.channel + 1).padStart(2, '0')}
+              </span>
+            )}
+          </div>
+          <MidiMonitor lastEvent={lastMidiEvent} />
+        </div>
+      </div>
+    </>
+  );
 
   return (
-    <div data-testid="dashboard" className="bg-surface-container-lowest text-on-surface font-body overflow-hidden h-screen flex flex-col">
+    <div data-testid="dashboard" className="bg-paper text-ink font-sans overflow-hidden h-screen flex flex-col">
 
-      {/* ── Top Navigation Bar ── */}
-      <header data-testid="dashboard-header" className="flex justify-between items-center w-full px-6 h-16 bg-[#131315] shadow-[0_0_24px_rgba(0,242,255,0.12)] z-50 flex-shrink-0">
-        <div className="flex items-center gap-8">
-          <h1 data-testid="app-title" className="text-xl font-black tracking-tighter text-[#e1fdff]">MIDI-Link</h1>
-        </div>
-        <div className="flex items-center gap-4">
-          {midiEnabled && (
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-primary-container/10 border border-primary-container/20 pulse-glow">
-              <span className="w-2 h-2 rounded-full bg-primary-container animate-pulse" />
-              <span className="text-[10px] font-bold uppercase tracking-widest text-primary-container">MIDI Active</span>
-            </div>
+      {/* Top Utility Bar */}
+      <header data-testid="dashboard-header" className="flex justify-between items-center w-full px-4 md:px-6 h-14 bg-paper-2 border-b border-rule flex-shrink-0 gap-4">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            aria-label="Toggle hardware panel"
+            aria-expanded={mobileBenchOpen}
+            className="md:hidden h-9 w-9 inline-flex items-center justify-center rounded-control border border-rule-2 text-ink-2 hover:text-ink hover:border-muted transition-colors"
+            onClick={() => setMobileBenchOpen((open) => !open)}
+          >
+            <span className="material-symbols-outlined text-lg" aria-hidden="true">
+              {mobileBenchOpen ? 'close' : 'tune'}
+            </span>
+          </button>
+          <h1 data-testid="app-title" className="text-base font-medium tracking-tight text-ink whitespace-nowrap">MIDI-Link</h1>
+          {appVersion && (
+            <span data-testid="version-display" className="measured text-xs text-muted whitespace-nowrap">
+              {appVersion}
+            </span>
           )}
-          <div className="h-6 w-px bg-outline-variant/30" />
-          <span data-testid="version-display" className="text-xs text-on-surface-variant font-mono">{appVersion}</span>
+        </div>
+
+        <div className="flex items-center gap-3 min-w-0">
+          <div
+            role="status"
+            className={`inline-flex items-center gap-2 h-8 px-2.5 rounded-chip border text-xs font-medium min-w-0 max-w-[220px] ${
+              midiEnabled
+                ? 'bg-cool-soft text-cool border-rule-2'
+                : 'bg-paper-3 text-muted border-rule'
+            }`}
+            title={connectedDevices.length > 0 ? connectedDevices.join(', ') : 'No MIDI device connected'}
+          >
+            <span className="material-symbols-outlined text-sm" aria-hidden="true">
+              {midiEnabled ? 'piano' : 'link_off'}
+            </span>
+            <span className="truncate">{deviceLabel}</span>
+          </div>
+
           <button
             data-testid="midi-toggle"
             data-midi-enabled={midiEnabled ? 'true' : 'false'}
-            className="material-symbols-outlined text-on-surface-variant hover:text-primary transition-colors duration-150"
+            type="button"
+            className={`h-9 w-9 inline-flex items-center justify-center rounded-control border transition-colors flex-shrink-0 ${
+              midiEnabled
+                ? 'border-rule-2 bg-paper-3 text-cool hover:border-cool'
+                : 'border-rule-2 bg-paper-2 text-muted hover:text-ink hover:border-muted'
+            }`}
             onClick={handleToggleMidi}
             title={midiEnabled ? 'Disable MIDI' : 'Enable MIDI'}
+            aria-label={midiEnabled ? 'Disable MIDI' : 'Enable MIDI'}
           >
-            settings_input_component
+            <span className="material-symbols-outlined text-lg" aria-hidden="true">
+              settings_input_component
+            </span>
           </button>
         </div>
       </header>
 
       <div data-testid="dashboard-content" className="flex flex-1 overflow-hidden">
 
-        {/* ── Side Navigation ── */}
-        <aside data-testid="left-panel" className="hidden md:flex flex-col h-full w-64 bg-[#1b1b1d] py-8 gap-4 border-r border-outline-variant/10 flex-shrink-0">
-          <div className="px-6 mb-4">
-            <h2 className="font-label text-xs font-bold uppercase tracking-widest text-[#e1fdff]">Pro Studio</h2>
-            <p className="text-[10px] text-on-surface-variant font-mono">{appVersion}</p>
-          </div>
-
-          <nav className="flex flex-col gap-1">
-            {/* Profile Select — toggles selector */}
-            <button
-              className={`flex items-center justify-between gap-3 px-6 py-3 w-full text-left transition-all duration-200 ${showProfileSelector ? 'bg-[#00f2ff]/10 text-[#00f2ff] border-r-4 border-[#00f2ff]' : 'text-[#b9cacb] hover:bg-[#201f21] hover:text-[#e1fdff]'}`}
-              onClick={() => setShowProfileSelector(p => !p)}
-            >
-              <div className="flex items-center gap-3">
-                <span className="material-symbols-outlined text-lg">person_search</span>
-                <span className="font-label text-xs font-bold uppercase tracking-widest">Profile Select</span>
-              </div>
-              <span className="material-symbols-outlined text-sm">{showProfileSelector ? 'expand_less' : 'expand_more'}</span>
-            </button>
-
-            {/* Inline ProfileSelector */}
-            {showProfileSelector && (
-              <div className="px-4 py-3 bg-surface-container-lowest border-b border-outline-variant/10">
-                <ProfileSelector
-                  profiles={profiles}
-                  activeProfile={activeProfile}
-                  onProfileChange={handleProfileChange}
-                  onProfilesChanged={refreshProfiles}
-                />
-              </div>
-            )}
-
-            <button
-              data-testid="reconnect-btn"
-              className="flex items-center gap-3 px-6 py-3 text-[#b9cacb] hover:bg-[#201f21] hover:text-[#e1fdff] transition-all duration-200 cursor-pointer w-full text-left"
-              onClick={handleReconnectMidi}
-              disabled={midiReconnecting}
-            >
-              <span className={`material-symbols-outlined text-lg ${midiReconnecting ? 'animate-spin' : ''}`}>refresh</span>
-              <span className="font-label text-xs font-bold uppercase tracking-widest">
-                {midiReconnecting ? 'Reconnecting…' : 'Reconnect'}
-              </span>
-            </button>
-          </nav>
-
-          <div className="mt-auto px-4 space-y-4">
-            {/* Device Status */}
-            {midiEnabled && (
-              <div className="bg-surface-container rounded-xl p-4 border-l-2 border-primary-container">
-                <div className="flex justify-between items-start mb-2">
-                  <span className="text-[10px] uppercase tracking-tighter text-on-surface-variant font-bold">MIDI Status</span>
-                  <span className="material-symbols-outlined text-primary-container text-sm" style={{ fontVariationSettings: "'FILL' 1" }}>check_circle</span>
-                </div>
-                <p className="text-sm font-bold text-primary">Connected</p>
-                <p className="text-[10px] text-on-surface-variant">{totalMappings} mapping{totalMappings !== 1 ? 's' : ''} active</p>
-              </div>
-            )}
-
-            {/* MIDI Monitor */}
-            <div data-testid="midi-monitor" className="glass-panel rounded-xl p-4 border border-outline-variant/20">
-              <div className="flex justify-between items-center mb-3">
-                <span className="text-[10px] uppercase tracking-tighter text-on-surface-variant font-bold">MIDI Monitor</span>
-                <span className={`w-1.5 h-1.5 rounded-full ${lastMidiEvent ? 'bg-primary-container pulse-glow animate-pulse' : 'bg-outline-variant'}`} />
-              </div>
-              <MidiMonitor lastEvent={lastMidiEvent} />
-            </div>
-          </div>
+        {/* Persistent Hardware & Profile Bench (md+) */}
+        <aside data-testid="left-panel" className="hidden md:flex flex-col h-full w-64 bg-paper-2 border-r border-rule flex-shrink-0 overflow-y-auto">
+          {benchSections}
         </aside>
 
-        {/* ── Main Content ── */}
-        <main data-testid="main-panel" className="flex-1 overflow-y-auto bg-surface-container-lowest p-8 lg:p-12 no-scrollbar">
-          <div className="max-w-6xl mx-auto">
-
-            {/* Dashboard header */}
-            <header className="mb-10 flex justify-between items-end">
-              <div>
-                <div className="flex items-center gap-3 mb-2">
-                  <h2 className="text-3xl font-black tracking-tighter text-on-surface">Studio Dashboard</h2>
-                  {activeProfile && (
-                    <div className="bg-secondary-container/20 px-2 py-0.5 rounded text-[10px] font-bold text-secondary uppercase tracking-widest">
-                      {activeProfile.name}
-                    </div>
-                  )}
+        {/* Slide-over Bench Drawer (< md) */}
+        {mobileBenchOpen && (
+          <div className="md:hidden fixed inset-0 z-40 flex bg-scrim" onClick={() => setMobileBenchOpen(false)}>
+            <div
+              className="flex flex-col h-full w-72 max-w-[85vw] bg-paper-2 border-r border-rule overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between px-4 h-14 border-b border-rule flex-shrink-0">
+                <span className="text-sm font-medium text-ink">Hardware & profiles</span>
+                <button
+                  type="button"
+                  aria-label="Close hardware panel"
+                  className="h-8 w-8 inline-flex items-center justify-center rounded-control text-muted hover:text-ink transition-colors"
+                  onClick={() => setMobileBenchOpen(false)}
+                >
+                  <span className="material-symbols-outlined text-lg" aria-hidden="true">close</span>
+                </button>
+              </div>
+              <div className="flex flex-col flex-1">
+                <div className="p-4 space-y-3">
+                  <h2 className="text-xs font-medium text-muted">Profile Select</h2>
+                  <ProfileSelector
+                    profiles={profiles}
+                    activeProfile={activeProfile}
+                    onProfileChange={handleProfileChange}
+                    onProfilesChanged={refreshProfiles}
+                  />
                 </div>
-                <p className="text-on-surface-variant max-w-md text-sm">
-                  Orchestrate your workflow with precision MIDI routing and real-time automation control.
+                <div className="mt-auto border-t border-rule p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-muted">Hardware</span>
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-control border border-rule-2 bg-paper-2 text-ink-2 hover:text-ink text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-55 disabled:cursor-not-allowed"
+                      onClick={handleReconnectMidi}
+                      disabled={midiReconnecting}
+                    >
+                      <span className={`material-symbols-outlined text-sm ${midiReconnecting ? 'animate-spin' : ''}`} aria-hidden="true">refresh</span>
+                      <span>{midiReconnecting ? 'Reconnecting…' : 'Reconnect'}</span>
+                    </button>
+                  </div>
+                  <div className="rounded-panel border border-rule bg-paper-3 p-3.5 space-y-2.5">
+                    <span className="text-xs font-medium text-muted block">Live MIDI</span>
+                    <MidiMonitor lastEvent={lastMidiEvent} />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Main Patchbay Workspace */}
+        <main data-testid="main-panel" className="flex-1 overflow-y-auto bg-paper p-6 lg:p-8">
+          <div className="max-w-5xl mx-auto space-y-6">
+
+            <div className="flex flex-wrap items-end justify-between gap-4 border-b border-rule pb-5">
+              <div className="min-w-0 space-y-1">
+                <h2 className="text-xl font-medium tracking-tight text-ink">
+                  {activeProfile ? activeProfile.name : 'Mappings'}
+                </h2>
+                <p className="text-sm text-muted">
+                  {activeProfile
+                    ? activeProfile.description
+                      ? `${activeProfile.description} (${totalMappings} mapping${totalMappings !== 1 ? 's' : ''})`
+                      : `${totalMappings} mapping${totalMappings !== 1 ? 's' : ''} configured`
+                    : 'Select or create a profile in the left panel to begin.'}
                 </p>
               </div>
               <button
                 data-testid="new-mapping-btn"
+                type="button"
                 disabled={!activeProfile}
                 title={activeProfile ? undefined : 'Select or create a profile first'}
-                className="bg-primary-container text-on-primary-container px-6 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2 hover:scale-[1.02] active:scale-95 transition-all shadow-[0_4px_20px_rgba(0,242,255,0.2)] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:scale-100 disabled:active:scale-100"
+                className="inline-flex items-center gap-2 h-9 px-4 rounded-control bg-accent text-accent-ink hover:opacity-90 active:opacity-80 text-sm font-medium whitespace-nowrap transition-opacity disabled:opacity-55 disabled:cursor-not-allowed"
                 onClick={() => { setEditingMapping(null); setTriggerMidiSelector(true); }}
               >
-                <span className="material-symbols-outlined text-lg">add</span>
-                NEW MAPPING
+                <span className="material-symbols-outlined text-base" aria-hidden="true">add</span>
+                <span>New mapping</span>
               </button>
-            </header>
+            </div>
 
-            {/* Mapping Grid */}
             <MappingGrid
               profile={activeProfile}
+              activeSourceKey={activeSourceKey}
               onCreateMapping={setSelectedSource}
               onEditMapping={handleEditMapping}
               onDeleteMapping={handleDeleteMapping}
@@ -296,31 +411,10 @@ const Dashboard: FC = () => {
               onSelectorRequested={() => setTriggerMidiSelector(false)}
             />
 
-            {/* Footer Stats */}
-            <div className="mt-12 flex flex-wrap gap-8 items-center justify-between border-t border-outline-variant/10 pt-8">
-              <div className="flex gap-12">
-                <div>
-                  <p className="text-[10px] uppercase tracking-widest text-on-surface-variant mb-1">Active Mappings</p>
-                  <p className="text-2xl font-black text-on-surface">{totalMappings}</p>
-                </div>
-                <div>
-                  <p className="text-[10px] uppercase tracking-widest text-on-surface-variant mb-1">MIDI Status</p>
-                  <p className={`text-2xl font-black ${midiEnabled ? 'text-primary-container' : 'text-on-surface-variant'}`}>
-                    {midiEnabled ? 'Online' : 'Offline'}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[10px] uppercase tracking-widest text-on-surface-variant mb-1">Profiles</p>
-                  <p className="text-2xl font-black text-secondary">{profiles.length}</p>
-                </div>
-              </div>
-            </div>
-
           </div>
         </main>
       </div>
 
-      {/* Action Editor Modal */}
       {selectedSource && (
         <ActionEditor
           source={selectedSource}
@@ -334,12 +428,7 @@ const Dashboard: FC = () => {
         />
       )}
 
-      {/* Toast Notifications */}
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
-
-      {/* Background decorative glows */}
-      <div className="fixed top-0 right-0 w-[500px] h-[500px] bg-primary-container/5 rounded-full blur-[120px] -z-10 pointer-events-none translate-x-1/2 -translate-y-1/2" />
-      <div className="fixed bottom-0 left-0 w-[400px] h-[400px] bg-secondary-container/10 rounded-full blur-[100px] -z-10 pointer-events-none -translate-x-1/2 translate-y-1/2" />
     </div>
   );
 };

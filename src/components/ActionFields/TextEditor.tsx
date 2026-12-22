@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 
 interface TextEditorProps {
   text: string;
@@ -8,17 +8,20 @@ interface TextEditorProps {
 }
 
 const TextEditor: React.FC<TextEditorProps> = ({ text, errors, onTextChange, onErrorClear }) => {
+  const textareaId = useId();
   return (
-    <div className="space-y-2">
-      <label className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-primary/60">Text to Type</label>
+    <div className="space-y-1.5">
+      <label htmlFor={textareaId} className="block text-xs font-medium text-muted">Text to type</label>
       <textarea
+        id={textareaId}
         value={text}
+        aria-invalid={errors.text ? 'true' : 'false'}
         onChange={(e) => { onTextChange(e.target.value); if (errors.text) onErrorClear('text'); }}
-        placeholder="Enter the text to type..."
+        placeholder="Enter the text to type…"
         rows={3}
-        className={`w-full bg-surface-container-high border ${errors.text ? 'border-error' : 'border-outline-variant/30'} focus:border-primary-container text-on-surface text-sm px-3 py-1.5 rounded-lg outline-none placeholder:text-on-surface-variant/40 resize-none`}
+        className="field-input"
       />
-      {errors.text && <p className="text-xs text-error">{errors.text}</p>}
+      {errors.text && <p role="alert" className="text-xs text-bad">{errors.text}</p>}
     </div>
   );
 };

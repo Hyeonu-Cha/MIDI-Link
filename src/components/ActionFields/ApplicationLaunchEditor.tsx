@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 
 interface ApplicationLaunchEditorProps {
@@ -10,9 +10,6 @@ interface ApplicationLaunchEditorProps {
   onErrorClear: (field: string) => void;
 }
 
-const inputCls = 'w-full bg-surface-container-high border border-outline-variant/30 focus:border-primary-container text-on-surface text-sm px-3 py-1.5 rounded-lg outline-none placeholder:text-on-surface-variant/40';
-const labelCls = 'font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-primary/60';
-
 const ApplicationLaunchEditor: React.FC<ApplicationLaunchEditorProps> = ({
   appPath,
   appArgs,
@@ -21,6 +18,9 @@ const ApplicationLaunchEditor: React.FC<ApplicationLaunchEditorProps> = ({
   onAppArgsChange,
   onErrorClear,
 }) => {
+  const pathId = useId();
+  const argsId = useId();
+
   const handleBrowse = async () => {
     const selected = await open({
       multiple: false,
@@ -37,35 +37,39 @@ const ApplicationLaunchEditor: React.FC<ApplicationLaunchEditorProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="space-y-2">
-        <label className={labelCls}>Application Path</label>
+      <div className="space-y-1.5">
+        <label htmlFor={pathId} className="block text-xs font-medium text-muted">Application path</label>
         <div className="flex gap-2">
           <input
+            id={pathId}
             type="text"
             value={appPath}
+            aria-invalid={errors.appPath ? 'true' : 'false'}
             onChange={(e) => { onAppPathChange(e.target.value); if (errors.appPath) onErrorClear('appPath'); }}
             placeholder="C:\Program Files\App\app.exe"
-            className={`flex-1 min-w-0 bg-surface-container-high border ${errors.appPath ? 'border-error' : 'border-outline-variant/30'} focus:border-primary-container text-on-surface text-sm px-3 py-1.5 rounded-lg outline-none placeholder:text-on-surface-variant/40`}
+            className="field-input measured flex-1 min-w-0"
           />
           <button
             type="button"
             onClick={handleBrowse}
-            className="px-3 py-1.5 rounded-lg bg-surface-container-high border border-outline-variant/30 hover:border-primary-container/40 text-on-surface-variant hover:text-on-surface transition-all flex-shrink-0"
+            className="h-9 w-9 inline-flex items-center justify-center rounded-control bg-paper-3 border border-rule-2 hover:border-muted text-ink-2 hover:text-ink transition-colors flex-shrink-0"
             title="Browse for application"
+            aria-label="Browse for application"
           >
-            <span className="material-symbols-outlined text-sm">folder_open</span>
+            <span className="material-symbols-outlined text-base" aria-hidden="true">folder_open</span>
           </button>
         </div>
-        {errors.appPath && <p className="text-xs text-error">{errors.appPath}</p>}
+        {errors.appPath && <p role="alert" className="text-xs text-bad">{errors.appPath}</p>}
       </div>
-      <div className="space-y-2">
-        <label className={labelCls}>Arguments (optional)</label>
+      <div className="space-y-1.5">
+        <label htmlFor={argsId} className="block text-xs font-medium text-muted">Arguments (optional)</label>
         <input
+          id={argsId}
           type="text"
           value={appArgs}
           onChange={(e) => onAppArgsChange(e.target.value)}
           placeholder="--arg1 value1 --arg2"
-          className={inputCls}
+          className="field-input measured"
         />
       </div>
     </div>

@@ -1,57 +1,108 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: Console (by request) · redesign: full
+ * nav: 56px top bar and 256px left hardware bench (drawer under 768px) · signature: live-reactive patchbay grid and tabular MIDI monitor · states: empty, connected, offline, active-signal, validation-error · console: graphite
+ * axes: dark/grotesk-sans/chromatic-amber · posture: restrained · contrast: pass · v2.0.0 */
+/* Hallmark · dismissed 49 · Add Mapping cell contains an icon, title, and short subtitle stacked vertically */
+/* Hallmark · pre-emit critique: P5 H5 E4 S5 R5 V4 · weakest: E, form field heights and focus rings unified across seven action editors with one shared field-input recipe */
+/* Hallmark · dropped "SIGNAL ENGINE // MAPPING_v2.0" · 54 and 67 name the decorative sci-fi eyebrow */
+/* Hallmark · dropped "Pro Studio" · unprompted sub-brand removed */
+/* Hallmark · dropped "Signal Routing" · 54 names the eyebrow above Assign MIDI Source */
+/* Hallmark · dropped hardcoded waveform bars and fake mapping progress bars · 46a and 80 name decorative fake telemetry */
+/* Hallmark · reworded "PURGE_MAPPING" to "Delete mapping" · plain tool-grade operator label */
+/* Hallmark · reworded "Studio Dashboard" to active profile name · reflects real data instead of generic label */
+@import "./styles/tokens.css";
+@import "./styles/base.css" layer(base);
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* Material Symbols */
 .material-symbols-outlined {
-  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
-  display: inline-block;
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   line-height: 1;
-  vertical-align: middle;
+  user-select: none;
+  flex-shrink: 0;
 }
 
-/* Glass panel */
-.glass-panel {
-  background: rgba(32, 31, 33, 0.7);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
+.measured {
+  font-family: var(--font-outlier);
+  font-variant-numeric: tabular-nums slashed-zero;
 }
 
-/* Cyber panel (ActionEditor modal) */
-.cyber-panel {
-  background: rgba(14, 14, 16, 0.92);
-  backdrop-filter: blur(32px);
-  -webkit-backdrop-filter: blur(32px);
+.patchbay-grid {
+  display: grid;
+  gap: var(--rule-hair);
+  background-color: var(--color-rule);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-card);
+  overflow: hidden;
 }
 
-/* Glowing effects */
-.glow-button {
-  box-shadow: 0 0 20px rgba(0, 242, 255, 0.3), inset 0 0 8px rgba(0, 242, 255, 0.1);
-}
-.text-glow {
-  text-shadow: 0 0 8px rgba(0, 242, 255, 0.5);
-}
-.pulse-glow {
-  box-shadow: 0 0 15px rgba(0, 242, 255, 0.4);
+.field-input {
+  width: 100%;
+  min-height: 36px;
+  padding: var(--space-xs) var(--space-sm);
+  background-color: var(--color-paper-3);
+  color: var(--color-ink);
+  border: var(--rule-hair) solid var(--color-rule-2);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out);
 }
 
-/* Scrollbar hiding */
-.no-scrollbar::-webkit-scrollbar { display: none; }
-.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+.field-input::placeholder {
+  color: var(--color-muted);
+}
 
-/* Toast animation */
+.field-input:hover:not(:disabled) {
+  border-color: var(--color-muted);
+}
+
+.field-input:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+  border-color: var(--color-focus);
+}
+
+.field-input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.field-input[aria-invalid="true"] {
+  border-color: var(--color-bad);
+}
+
+textarea.field-input {
+  min-height: 76px;
+  resize: vertical;
+}
+
+select.field-input {
+  appearance: none;
+  padding-right: 32px;
+  cursor: pointer;
+}
+
+select option,
+select optgroup {
+  background-color: var(--color-paper-2);
+  color: var(--color-ink);
+}
+
 @keyframes toast-slide-in {
-  from { opacity: 0; transform: translateY(10px); }
+  from { opacity: 0; transform: translateY(8px); }
   to   { opacity: 1; transform: translateY(0); }
 }
-.toast-animate { animation: toast-slide-in 0.2s ease-out; }
 
-/* Native select/input dark overrides (Tailwind forms plugin not installed) */
-select, input, textarea {
-  background-color: transparent;
-  color: inherit;
+.toast-animate {
+  animation: toast-slide-in var(--dur-short) var(--ease-out);
 }
-select option {
-  background-color: #201f21;
-  color: #e5e1e4;
+
+@media (prefers-reduced-motion: reduce) {
+  .toast-animate {
+    animation: none;
+  }
 }
