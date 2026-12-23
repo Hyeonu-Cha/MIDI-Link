@@ -38,8 +38,8 @@ On macOS, allow Accessibility access when asked (System Settings → Privacy & S
 
 1. Connect your controller and start MIDI-Link. If you plug in a device later, click **Reconnect** under **Hardware**.
 2. Pick a profile under **Profile Select**. A "Default" profile is ready; **+** creates another.
-3. Press the control you want to use. **Live MIDI** shows its channel, message type and number.
-4. Click **New mapping**, enter that channel, message type and number, then choose an action.
+3. Click **New mapping**, then click **Learn from MIDI** and press the control you want to use (or enter its channel, message type and number from **Live MIDI**).
+4. Click **Assign** and choose an action.
 5. Press the control again. Its cell lights up and the action runs.
 
 A control change mapping runs once when the control rises to 64 or higher, and runs again only after the control drops below 64. A button fires once per press, and a knob fires once each time it is turned past halfway.
@@ -77,7 +77,6 @@ Profiles are saved as JSON files in the `profiles` folder of the app's data dire
 
 ## Not built yet
 
-- **Learn mode:** press a control to fill in the mapping
 - **Profile import / export and switching profiles by active app:** the backend exists, but there's no UI yet
 - **Velocity-sensitive actions** and continuous control from faders and knobs
 - **LED feedback** to the controller

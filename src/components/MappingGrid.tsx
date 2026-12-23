@@ -1,11 +1,13 @@
 import { FC, useState, useEffect, useRef } from 'react';
-import { Profile, ActionMapping, Action, TriggerType } from '../types';
-import { MidiSource, TRIGGER_LABELS, mappingKey, sourceLabel } from '../utils/midi';
+import { Profile, ActionMapping, Action, MidiEvent, TriggerType } from '../types';
+import { MidiSource, TRIGGER_LABELS, eventToMidiSource, mappingKey, sourceLabel } from '../utils/midi';
 import { useModalFocus } from '../hooks/useModalFocus';
 
 interface MappingGridProps {
   profile: Profile | null;
   activeSourceKeys?: ReadonlySet<string>;
+  midiEnabled?: boolean;
+  subscribeMidi?: (listener: (event: MidiEvent) => void) => () => void;
   onCreateMapping: (source: MidiSource) => void;
   onEditMapping?: (mapping: ActionMapping) => void;
   onDeleteMapping?: (mappingId: string) => void;
@@ -97,6 +99,8 @@ function getActionInfo(action: Action): ActionInfo {
 const MappingGrid: FC<MappingGridProps> = ({
   profile,
   activeSourceKeys,
+  midiEnabled = false,
+  subscribeMidi,
   onCreateMapping,
   onEditMapping,
   onDeleteMapping,
@@ -108,33 +112,73 @@ const MappingGrid: FC<MappingGridProps> = ({
   const [selectedTrigger, setSelectedTrigger] = useState(TriggerType.Note);
   const [selectedMidiValue, setSelectedMidiValue] = useState(60);
   const [midiError, setMidiError] = useState('');
+  const [isLearning, setIsLearning] = useState(false);
+  const [learnedSource, setLearnedSource] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<ActionMapping | null>(null);
   const deleteDialogRef = useRef<HTMLDivElement>(null);
   const selectorDialogRef = useRef<HTMLDivElement>(null);
+
+  const openMidiSelector = () => {
+    setShowMidiSelector(true);
+    setMidiError('');
+    setIsLearning(false);
+    setLearnedSource('');
+  };
+
+  const closeMidiSelector = () => {
+    setShowMidiSelector(false);
+    setIsLearning(false);
+    setLearnedSource('');
+  };
 
   useModalFocus(Boolean(confirmDelete), deleteDialogRef);
   useModalFocus(showMidiSelector, selectorDialogRef);
 
   useEffect(() => {
     if (requestSelector) {
-      setShowMidiSelector(true);
-      setMidiError('');
+      openMidiSelector();
       onSelectorRequested?.();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestSelector]);
 
   useEffect(() => {
+    if (!showMidiSelector || !isLearning || !subscribeMidi) return;
+    return subscribeMidi((event) => {
+      const source = eventToMidiSource(event);
+      if (!source) return;
+      setSelectedChannel(source.channel + 1);
+      setSelectedTrigger(source.trigger);
+      setSelectedMidiValue(source.number);
+      setIsLearning(false);
+      const existing = profile?.mappings[mappingKey(source)];
+      if (existing) {
+        setLearnedSource('');
+        setMidiError(`${sourceLabel(source)} is already used by "${existing.name}".`);
+      } else {
+        setMidiError('');
+        setLearnedSource(sourceLabel(source));
+      }
+    });
+  }, [showMidiSelector, isLearning, subscribeMidi, profile]);
+
+  useEffect(() => {
     if (!showMidiSelector && !confirmDelete) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (showMidiSelector) setShowMidiSelector(false);
+        if (showMidiSelector) {
+          if (isLearning) {
+            setIsLearning(false);
+          } else {
+            closeMidiSelector();
+          }
+        }
         if (confirmDelete) setConfirmDelete(null);
       }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [showMidiSelector, confirmDelete]);
+  }, [showMidiSelector, confirmDelete, isLearning]);
 
   const handleManualMapping = () => {
     const inRange = (n: number, min: number, max: number) => Number.isInteger(n) && n >= min && n <= max;
@@ -153,7 +197,7 @@ const MappingGrid: FC<MappingGridProps> = ({
       return;
     }
     onCreateMapping(source);
-    setShowMidiSelector(false);
+    closeMidiSelector();
     setMidiError('');
   };
 
@@ -268,7 +312,7 @@ const MappingGrid: FC<MappingGridProps> = ({
           data-testid="mapping-slot-empty"
           type="button"
           className={`bg-paper-2 hover:bg-paper-3 p-5 flex flex-col items-center justify-center gap-1.5 min-h-[144px] cursor-pointer transition-colors text-muted hover:text-ink ${mdSpan} ${lgSpan}`}
-          onClick={() => { setShowMidiSelector(true); setMidiError(''); }}
+          onClick={openMidiSelector}
         >
           <span className="material-symbols-outlined text-2xl" aria-hidden="true">add</span>
           <span className="text-sm font-medium text-ink-2">Add Mapping</span>
@@ -353,12 +397,41 @@ const MappingGrid: FC<MappingGridProps> = ({
                 type="button"
                 aria-label="Close modal"
                 className="h-8 w-8 inline-flex items-center justify-center rounded-control text-muted hover:text-ink transition-colors"
-                onClick={() => setShowMidiSelector(false)}
+                onClick={closeMidiSelector}
               >
                 <span className="material-symbols-outlined text-lg" aria-hidden="true">close</span>
               </button>
             </div>
             <div className="p-5 space-y-4">
+              <div className="space-y-1.5">
+                <button
+                  data-testid="midi-learn-btn"
+                  type="button"
+                  disabled={!midiEnabled || !subscribeMidi}
+                  aria-pressed={isLearning}
+                  title={midiEnabled ? 'Press a MIDI key, pad, button or knob to fill in these fields' : 'Connect a MIDI device to use Learn mode'}
+                  onClick={() => {
+                    setMidiError('');
+                    setLearnedSource('');
+                    setIsLearning((prev) => !prev);
+                  }}
+                  className={`w-full h-9 px-3 inline-flex items-center justify-center gap-2 rounded-control border text-sm font-medium transition-colors disabled:opacity-55 disabled:cursor-not-allowed ${
+                    isLearning
+                      ? 'bg-cool-soft border-cool text-cool'
+                      : 'bg-paper-3 border-rule-2 text-ink-2 hover:text-ink hover:border-muted'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-base" aria-hidden="true">
+                    {isLearning ? 'sensors' : 'piano'}
+                  </span>
+                  <span>{isLearning ? 'Listening — press a MIDI control…' : 'Learn from MIDI'}</span>
+                </button>
+                {learnedSource && (
+                  <p data-testid="midi-learn-status" role="status" className="text-xs text-cool">
+                    Captured <span className="measured">{learnedSource}</span>. Click Assign to continue.
+                  </p>
+                )}
+              </div>
               <div className="space-y-1.5">
                 <label htmlFor="midi-channel" className="block text-xs font-medium text-muted">MIDI channel (1 to 16)</label>
                 <input
@@ -368,7 +441,7 @@ const MappingGrid: FC<MappingGridProps> = ({
                   min="1"
                   max="16"
                   value={selectedChannel}
-                  onChange={(e) => { setSelectedChannel(Number(e.target.value)); setMidiError(''); }}
+                  onChange={(e) => { setSelectedChannel(Number(e.target.value)); setMidiError(''); setLearnedSource(''); }}
                   className="field-input measured"
                 />
               </div>
@@ -379,7 +452,7 @@ const MappingGrid: FC<MappingGridProps> = ({
                     id="midi-trigger"
                     data-testid="midi-trigger-select"
                     value={selectedTrigger}
-                    onChange={(e) => { setSelectedTrigger(e.target.value as TriggerType); setMidiError(''); }}
+                    onChange={(e) => { setSelectedTrigger(e.target.value as TriggerType); setMidiError(''); setLearnedSource(''); }}
                     className="field-input"
                   >
                     <option value={TriggerType.Note}>Note (key or pad)</option>
@@ -403,7 +476,7 @@ const MappingGrid: FC<MappingGridProps> = ({
                   min="0"
                   max="127"
                   value={selectedMidiValue}
-                  onChange={(e) => { setSelectedMidiValue(Number(e.target.value)); setMidiError(''); }}
+                  onChange={(e) => { setSelectedMidiValue(Number(e.target.value)); setMidiError(''); setLearnedSource(''); }}
                   className="field-input measured"
                 />
                 <input
@@ -412,12 +485,12 @@ const MappingGrid: FC<MappingGridProps> = ({
                   min="0"
                   max="127"
                   value={selectedMidiValue}
-                  onChange={(e) => { setSelectedMidiValue(Number(e.target.value)); setMidiError(''); }}
+                  onChange={(e) => { setSelectedMidiValue(Number(e.target.value)); setMidiError(''); setLearnedSource(''); }}
                   className="w-full accent-accent mt-1 cursor-pointer"
                 />
                 <p className="text-xs text-muted">
                   Channel <span className="measured text-ink-2">{selectedChannel}</span>, {TRIGGER_LABELS[selectedTrigger]}{' '}
-                  <span className="measured text-ink-2">{selectedMidiValue}</span>. Press a control to read its value in Live MIDI.
+                  <span className="measured text-ink-2">{selectedMidiValue}</span>. Press a control with Learn or read its value in Live MIDI.
                 </p>
               </div>
               {midiError && <p data-testid="midi-selector-error" role="alert" className="text-xs text-bad">{midiError}</p>}
@@ -426,7 +499,7 @@ const MappingGrid: FC<MappingGridProps> = ({
                   data-testid="midi-selector-cancel"
                   type="button"
                   className="h-9 px-4 rounded-control border border-rule-2 bg-paper-2 text-ink-2 hover:text-ink hover:border-muted text-sm font-medium whitespace-nowrap transition-colors"
-                  onClick={() => setShowMidiSelector(false)}
+                  onClick={closeMidiSelector}
                 >
                   Cancel
                 </button>

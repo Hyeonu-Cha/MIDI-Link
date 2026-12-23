@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { MidiMessageType } from '../types';
 import Dashboard from '../components/Dashboard';
 
 vi.mocked(invoke);
@@ -31,6 +33,8 @@ const mockProfileWithMapping = {
 describe('Full Mapping Flow', () => {
   beforeEach(() => {
     vi.mocked(invoke).mockReset();
+    vi.mocked(listen).mockReset();
+    vi.mocked(listen).mockImplementation(() => Promise.resolve(() => {}));
   });
 
   it('renders dashboard and loads profiles on mount', async () => {
@@ -388,5 +392,67 @@ describe('Full Mapping Flow', () => {
     const overlay = screen.getByTestId('action-editor-modal');
     fireEvent.click(overlay);
     expect(screen.getByTestId('action-editor-modal')).toBeInTheDocument();
+  });
+
+  it('learns MIDI channel, trigger type, and value from incoming MIDI events', async () => {
+    let emitMidi: Parameters<typeof listen>[1] | undefined;
+    vi.mocked(listen).mockImplementation(async (eventName, cb) => {
+      if (eventName === 'midi-event') {
+        emitMidi = cb;
+      }
+      return () => {};
+    });
+
+    renderWithMapping();
+    fireEvent.click(await screen.findByText('Add Mapping'));
+
+    const learnBtn = screen.getByTestId('midi-learn-btn');
+    expect(learnBtn).not.toBeDisabled();
+    fireEvent.click(learnBtn);
+    expect(learnBtn).toHaveAttribute('aria-pressed', 'true');
+
+    // Escape cancels Learn mode without closing the modal
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByTestId('midi-selector-modal')).toBeInTheDocument();
+    expect(learnBtn).toHaveAttribute('aria-pressed', 'false');
+
+    // Re-enter Learn mode; NoteOff and CC < 64 should be ignored
+    fireEvent.click(learnBtn);
+    act(() => {
+      emitMidi?.({
+        event: 'midi-event',
+        id: 0,
+        payload: {
+          device_name: 'Device 1', timestamp: 0, message_type: MidiMessageType.NoteOff,
+          channel: 3, data1: 72, data2: 0, velocity: 0,
+        },
+      });
+      emitMidi?.({
+        event: 'midi-event',
+        id: 1,
+        payload: {
+          device_name: 'Device 1', timestamp: 0, message_type: MidiMessageType.ControlChange,
+          channel: 3, data1: 10, data2: 63, velocity: 63,
+        },
+      });
+    });
+    expect(learnBtn).toHaveAttribute('aria-pressed', 'true');
+
+    // ControlChange >= 64 fills in the selector and exits Learn mode
+    act(() => {
+      emitMidi?.({
+        event: 'midi-event',
+        id: 2,
+        payload: {
+          device_name: 'Device 1', timestamp: 0, message_type: MidiMessageType.ControlChange,
+          channel: 2, data1: 74, data2: 127, velocity: 127,
+        },
+      });
+    });
+    expect(learnBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('midi-channel-input')).toHaveValue(3);
+    expect(screen.getByTestId('midi-trigger-select')).toHaveValue('ControlChange');
+    expect(screen.getByTestId('midi-value-input')).toHaveValue(74);
+    expect(screen.getByTestId('midi-learn-status')).toHaveTextContent('CH 03 : CC 74');
   });
 });

@@ -107,6 +107,44 @@ test.describe('Live MIDI', () => {
   });
 });
 
+test.describe('MIDI Learn', () => {
+  test('captures an incoming MIDI control and opens the editor with it', async ({ page }) => {
+    await byId(page, 'new-mapping-btn').click();
+    const learnBtn = byId(page, 'midi-learn-btn');
+    await learnBtn.click();
+    await expect(learnBtn).toHaveAttribute('aria-pressed', 'true');
+
+    // Non-triggering messages are ignored while listening
+    await sendMidi(page, ['NoteOff', 40, 0], ['ControlChange', 12, 63]);
+    await expect(learnBtn).toHaveAttribute('aria-pressed', 'true');
+
+    await sendMidi(page, ['NoteOn', 64, 110, 2]);
+    await expect(learnBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(byId(page, 'midi-channel-input')).toHaveValue('3');
+    await expect(byId(page, 'midi-trigger-select')).toHaveValue('Note');
+    await expect(byId(page, 'midi-value-input')).toHaveValue('64');
+    await expect(byId(page, 'midi-learn-status')).toContainText('CH 03 : Note 64');
+
+    await byId(page, 'midi-selector-assign').click();
+    await expect(byId(page, 'action-editor-modal')).toContainText('CH 03 : Note 64');
+  });
+
+  test('flags already-mapped sources and cancels Learn on Escape', async ({ page }) => {
+    await addUrlMapping(page, 'Note', 60, 'Existing');
+    await byId(page, 'new-mapping-btn').click();
+    const learnBtn = byId(page, 'midi-learn-btn');
+
+    await learnBtn.click();
+    await page.keyboard.press('Escape');
+    await expect(byId(page, 'midi-selector-modal')).toBeVisible();
+    await expect(learnBtn).toHaveAttribute('aria-pressed', 'false');
+
+    await learnBtn.click();
+    await sendMidi(page, ['NoteOn', 60, 100, 0]);
+    await expect(byId(page, 'midi-selector-error')).toContainText('already used by "Existing"');
+  });
+});
+
 test.describe('Saved actions', () => {
   const cases: { type: string; fill: (page: Page) => Promise<unknown>; action: unknown }[] = [
     {
