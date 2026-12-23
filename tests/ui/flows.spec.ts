@@ -143,6 +143,49 @@ test.describe('MIDI Learn', () => {
     await sendMidi(page, ['NoteOn', 60, 100, 0]);
     await expect(byId(page, 'midi-selector-error')).toContainText('already used by "Existing"');
   });
+
+  test('rebinds an existing mapping via Change + Learn, vacates the old slot, and blocks conflicts', async ({ page }) => {
+    await addUrlMapping(page, 'Note', 60, 'Pad A');
+    await addUrlMapping(page, 'Note', 64, 'Pad B');
+
+    await card(page, 'Pad A').click();
+    await expect(byId(page, 'editor-source-badge')).toHaveText('CH 01 : Note 60');
+
+    await byId(page, 'change-midi-source-btn').click();
+    const learnBtn = byId(page, 'editor-midi-learn-btn');
+    await expect(learnBtn).toHaveAttribute('aria-pressed', 'false');
+
+    // Conflict with Pad B is flagged and blocks save
+    await learnBtn.click();
+    await expect(learnBtn).toHaveAttribute('aria-pressed', 'true');
+    await sendMidi(page, ['NoteOn', 64, 100, 0]);
+    await expect(byId(page, 'editor-midi-source-error')).toContainText('already used by "Pad B"');
+    await byId(page, 'action-editor-save-btn').click();
+    await expect(byId(page, 'action-editor-modal')).toBeVisible();
+
+    // Learn an unused CC source and save
+    await learnBtn.click();
+    await sendMidi(page, ['ControlChange', 74, 127, 1]);
+    await expect(byId(page, 'editor-source-badge')).toHaveText('CH 02 : CC 74');
+    await byId(page, 'action-editor-save-btn').click();
+    await expect(byId(page, 'action-editor-modal')).toHaveCount(0);
+
+    // Old note 60 no longer lights Pad A; new CH 02 CC 74 does
+    await expect(card(page, 'Pad A')).toContainText('CH 02 : CC 74');
+    await sendMidi(page, ['NoteOn', 60, 100, 0]);
+    await expect(card(page, 'Pad A')).toHaveAttribute('data-active', 'false');
+    await sendMidi(page, ['ControlChange', 74, 127, 1]);
+    await expect(card(page, 'Pad A')).toHaveAttribute('data-active', 'true');
+
+    // Backend learn mode was toggled on and cleanly reset off
+    const learnCalls = await page.evaluate(() =>
+      (window as unknown as TestWindow).tauriTest.calls
+        .filter(([cmd]) => cmd === 'set_midi_learn_mode')
+        .map(([, args]) => args.enabled)
+    );
+    expect(learnCalls[0]).toBe(true);
+    expect(learnCalls[learnCalls.length - 1]).toBe(false);
+  });
 });
 
 test.describe('Saved actions', () => {

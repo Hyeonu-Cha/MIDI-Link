@@ -1,5 +1,6 @@
 import { FC, useState, useEffect, useRef } from 'react';
 import { Profile, ActionMapping, Action, MidiEvent, TriggerType } from '../types';
+import { midiApi } from '../services/api';
 import { MidiSource, TRIGGER_LABELS, eventToMidiSource, mappingKey, sourceLabel } from '../utils/midi';
 import { useModalFocus } from '../hooks/useModalFocus';
 
@@ -144,7 +145,8 @@ const MappingGrid: FC<MappingGridProps> = ({
 
   useEffect(() => {
     if (!showMidiSelector || !isLearning || !subscribeMidi) return;
-    return subscribeMidi((event) => {
+    midiApi.setMidiLearnMode(true).catch(console.error);
+    const unsubscribe = subscribeMidi((event) => {
       const source = eventToMidiSource(event);
       if (!source) return;
       setSelectedChannel(source.channel + 1);
@@ -160,6 +162,10 @@ const MappingGrid: FC<MappingGridProps> = ({
         setLearnedSource(sourceLabel(source));
       }
     });
+    return () => {
+      unsubscribe();
+      midiApi.setMidiLearnMode(false).catch(console.error);
+    };
   }, [showMidiSelector, isLearning, subscribeMidi, profile]);
 
   useEffect(() => {

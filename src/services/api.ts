@@ -17,6 +17,10 @@ export const midiApi = {
   async stopMidi(): Promise<void> {
     return await invoke('stop_midi');
   },
+
+  async setMidiLearnMode(enabled: boolean): Promise<void> {
+    return await invoke('set_midi_learn_mode', { enabled });
+  },
 };
 
 export const actionApi = {

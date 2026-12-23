@@ -454,5 +454,57 @@ describe('Full Mapping Flow', () => {
     expect(screen.getByTestId('midi-trigger-select')).toHaveValue('ControlChange');
     expect(screen.getByTestId('midi-value-input')).toHaveValue(74);
     expect(screen.getByTestId('midi-learn-status')).toHaveTextContent('CH 03 : CC 74');
+    expect(invoke).toHaveBeenCalledWith('set_midi_learn_mode', { enabled: true });
+    expect(invoke).toHaveBeenCalledWith('set_midi_learn_mode', { enabled: false });
+  });
+
+  it('rebinds an existing mapping via Change + MIDI Learn inside ActionEditor', async () => {
+    let emitMidi: Parameters<typeof listen>[1] | undefined;
+    vi.mocked(listen).mockImplementation(async (eventName, cb) => {
+      if (eventName === 'midi-event') {
+        emitMidi = cb;
+      }
+      return () => {};
+    });
+
+    renderWithMapping();
+    fireEvent.click(await screen.findByText('Test Mapping'));
+
+    const changeBtn = screen.getByTestId('change-midi-source-btn');
+    fireEvent.click(changeBtn);
+
+    const learnBtn = screen.getByTestId('editor-midi-learn-btn');
+    expect(learnBtn).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(learnBtn);
+    expect(learnBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(invoke).toHaveBeenCalledWith('set_midi_learn_mode', { enabled: true });
+
+    act(() => {
+      emitMidi?.({
+        event: 'midi-event',
+        id: 0,
+        payload: {
+          device_name: 'Device 1', timestamp: 0, message_type: MidiMessageType.NoteOn,
+          channel: 1, data1: 65, data2: 100, velocity: 100,
+        },
+      });
+    });
+
+    expect(learnBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('editor-source-badge')).toHaveTextContent('CH 02 : Note 65');
+    expect(invoke).toHaveBeenCalledWith('set_midi_learn_mode', { enabled: false });
+
+    fireEvent.click(screen.getByTestId('action-editor-save-btn'));
+    await waitFor(() => expect(callsTo('add_mapping_to_profile')).toHaveLength(1));
+    expect(callsTo('add_mapping_to_profile')[0][1]).toMatchObject({
+      mapping: {
+        id: 'profile-1_0:note:60',
+        name: 'Test Mapping',
+        midi_channel: 1,
+        midi_note_or_cc: 65,
+        trigger_type: 'Note',
+      },
+    });
   });
 });

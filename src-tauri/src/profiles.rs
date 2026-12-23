@@ -47,6 +47,25 @@ impl Profile {
         self.updated_at = chrono::Utc::now();
     }
 
+    /// Adds a new mapping or updates an existing mapping (by `mapping.id`), moving its
+    /// MIDI key atomically when the MIDI source changes. Rejects conflicts when the
+    /// target MIDI source is already used by a different mapping.
+    pub fn upsert_mapping(&mut self, mapping: ActionMapping) -> Result<(), String> {
+        let new_key = mapping_key(mapping.midi_channel, mapping.trigger_type, mapping.midi_note_or_cc);
+        if let Some(existing) = self.mappings.get(&new_key) {
+            if existing.id != mapping.id {
+                return Err(format!(
+                    "MIDI source is already used by \"{}\"",
+                    existing.name
+                ));
+            }
+        }
+        self.mappings.retain(|_, existing| existing.id != mapping.id);
+        self.mappings.insert(new_key, mapping);
+        self.updated_at = chrono::Utc::now();
+        Ok(())
+    }
+
     /// Reads a profile, re-keying mappings saved in the older `channel:number` format.
     pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
         let mut profile: Profile = serde_json::from_str(json)?;
@@ -415,6 +434,29 @@ impl ProfileManager {
             Err("No active profile".into())
         }
     }
+
+    /// Atomically adds or updates a mapping in the active profile and persists it.
+    /// Restores the previous profile state in memory if saving to disk fails.
+    pub fn save_mapping(&mut self, mapping: ActionMapping) -> Result<(), Box<dyn std::error::Error>> {
+        let profile_id = self
+            .active_profile_id
+            .clone()
+            .ok_or("No active profile")?;
+        let previous = self
+            .profiles
+            .get(&profile_id)
+            .cloned()
+            .ok_or("No active profile")?;
+
+        if let Some(profile) = self.profiles.get_mut(&profile_id) {
+            profile.upsert_mapping(mapping)?;
+        }
+        if let Err(e) = self.save_profile(&profile_id) {
+            self.profiles.insert(profile_id, previous);
+            return Err(e);
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -695,5 +737,58 @@ mod tests {
         assert!(manager.delete_profile("../outside").is_err());
         assert!(manager.delete_profile("nonexistent-id").is_err());
         assert!(outside.exists());
+    }
+
+    #[test]
+    fn save_mapping_rebinds_atomically_and_rejects_conflicts() {
+        let dir = TempDir::new();
+        let mut manager = dir.open();
+
+        let m1 = ActionMapping {
+            id: "m-1".to_string(),
+            name: "First".to_string(),
+            midi_channel: 0,
+            midi_note_or_cc: 60,
+            trigger_type: TriggerType::Note,
+            action: Action::TypeText { text: "one".to_string() },
+        };
+        let m2 = ActionMapping {
+            id: "m-2".to_string(),
+            name: "Second".to_string(),
+            midi_channel: 0,
+            midi_note_or_cc: 64,
+            trigger_type: TriggerType::Note,
+            action: Action::TypeText { text: "two".to_string() },
+        };
+        manager.save_mapping(m1.clone()).unwrap();
+        manager.save_mapping(m2.clone()).unwrap();
+
+        // Rebinding m1 onto m2's MIDI source is rejected without mutating either mapping
+        let conflict = ActionMapping {
+            midi_note_or_cc: 64,
+            ..m1.clone()
+        };
+        let err = manager.save_mapping(conflict).unwrap_err();
+        assert!(err.to_string().contains("Second"));
+        let active = manager.get_active_profile().unwrap();
+        assert_eq!(active.mappings.len(), 2);
+        assert_eq!(active.get_mapping("0:note:60").unwrap().id, "m-1");
+        assert_eq!(active.get_mapping("0:note:64").unwrap().id, "m-2");
+
+        // Rebinding m1 to an unused CC source vacates the old note slot and persists
+        let rebound = ActionMapping {
+            midi_channel: 2,
+            midi_note_or_cc: 74,
+            trigger_type: TriggerType::ControlChange,
+            ..m1
+        };
+        manager.save_mapping(rebound).unwrap();
+
+        let reloaded = dir.open();
+        let profile = reloaded.get_active_profile().unwrap();
+        assert_eq!(profile.mappings.len(), 2);
+        assert!(profile.get_mapping("0:note:60").is_none());
+        assert_eq!(profile.get_mapping("2:cc:74").unwrap().id, "m-1");
+        assert_eq!(profile.get_mapping("0:note:64").unwrap().id, "m-2");
     }
 }
