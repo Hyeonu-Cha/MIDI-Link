@@ -89,7 +89,6 @@ export function tauriMock() {
       }
       return null;
     },
-    execute_action: () => null,
     stop_midi: () => null,
     get_cursor_position: () => [100, 200],
     get_profile_load_errors: () => [],

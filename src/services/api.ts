@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { Profile, ActionMapping, Action } from '../types';
+import { Profile, ActionMapping } from '../types';
 
 export const midiApi = {
   async initializeMidi(): Promise<string[]> {
@@ -20,10 +20,6 @@ export const midiApi = {
 };
 
 export const actionApi = {
-  async executeAction(action: Action): Promise<void> {
-    return await invoke('execute_action', { action });
-  },
-
   /** Absolute screen position, in the coordinates mouse click actions use. */
   async getCursorPosition(): Promise<[number, number]> {
     return await invoke('get_cursor_position');

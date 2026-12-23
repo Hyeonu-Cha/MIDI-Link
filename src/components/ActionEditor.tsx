@@ -368,11 +368,17 @@ const ActionEditor: FC<ActionEditorProps> = ({ source, profile, editingMapping, 
                               <div className="relative">
                                 <select
                                   value={actionData.command_type}
-                                  onChange={(e) => updateStep(index, { ...step, action: { SystemCommand: { command_type: e.target.value as SystemCommandType } } })}
+                                  onChange={(e) => {
+                                    updateStep(index, { ...step, action: { SystemCommand: { command_type: e.target.value as SystemCommandType } } });
+                                    clearError(`${errPrefix}_systemCommand`);
+                                  }}
                                   className="field-input"
                                 >
+                                  {actionData.command_type === SystemCommandType.Unsupported && (
+                                    <option value={SystemCommandType.Unsupported} disabled>Unsupported command</option>
+                                  )}
                                   <optgroup label="Media"><option value={SystemCommandType.VolumeUp}>Volume Up</option><option value={SystemCommandType.VolumeDown}>Volume Down</option><option value={SystemCommandType.Mute}>Mute</option><option value={SystemCommandType.PlayPause}>Play/Pause</option><option value={SystemCommandType.NextTrack}>Next Track</option><option value={SystemCommandType.PreviousTrack}>Prev Track</option></optgroup>
-                                  <optgroup label="System"><option value={SystemCommandType.Sleep}>Sleep</option><option value={SystemCommandType.Lock}>Lock Screen</option><option value={SystemCommandType.Shutdown}>Shutdown</option><option value={SystemCommandType.Restart}>Restart</option></optgroup>
+                                  <optgroup label="System"><option value={SystemCommandType.Sleep}>Sleep</option><option value={SystemCommandType.Lock}>Lock Screen</option></optgroup>
                                   <optgroup label="Window"><option value={SystemCommandType.MinimizeWindow}>Minimize</option><option value={SystemCommandType.MaximizeWindow}>Maximize</option><option value={SystemCommandType.CloseWindow}>Close Window</option></optgroup>
                                   <optgroup label="Utilities"><option value={SystemCommandType.Screenshot}>Screenshot</option><option value={SystemCommandType.ClipboardCopy}>Copy</option><option value={SystemCommandType.ClipboardPaste}>Paste</option></optgroup>
                                 </select>

@@ -58,7 +58,7 @@ pub enum Action {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MacroStep {
     pub action: Box<Action>,
-    pub delay_ms: u64, // Delay after this step in milliseconds
+    pub delay_ms: u64, // Delay before this step in milliseconds
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -68,7 +68,7 @@ pub enum ScriptType {
     Cmd,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SystemCommandType {
     VolumeUp,
     VolumeDown,
@@ -80,8 +80,6 @@ pub enum SystemCommandType {
     BrightnessDown,
     Sleep,
     Lock,
-    Shutdown,
-    Restart,
     MinimizeWindow,
     MaximizeWindow,
     CloseWindow,
@@ -90,6 +88,8 @@ pub enum SystemCommandType {
     Screenshot,
     ClipboardCopy,
     ClipboardPaste,
+    #[serde(other)]
+    Unsupported,
 }
 
 impl Action {
@@ -131,8 +131,10 @@ impl ActionEngine {
             Action::SystemCommand { command_type } => self.execute_system_command(command_type),
             Action::MultiStepMacro { steps } => {
                 for step in steps {
+                    if step.delay_ms > 0 {
+                        std::thread::sleep(Duration::from_millis(step.delay_ms));
+                    }
                     self.execute_action(&step.action)?;
-                    std::thread::sleep(Duration::from_millis(step.delay_ms));
                 }
                 Ok(())
             }
@@ -196,6 +198,7 @@ impl ActionEngine {
 
         // Commands that behave the same everywhere.
         match command_type {
+            Unsupported => return Err("This system command is no longer supported".into()),
             VolumeUp => return self.chord(&[], &[Key::VolumeUp]),
             VolumeDown => return self.chord(&[], &[Key::VolumeDown]),
             Mute => return self.chord(&[], &[Key::VolumeMute]),
@@ -207,12 +210,8 @@ impl ActionEngine {
 
         #[cfg(target_os = "windows")]
         match command_type {
-            BrightnessUp => self.chord(&[Key::Alt], &[Key::F15]),
-            BrightnessDown => self.chord(&[Key::Alt], &[Key::F14]),
             Sleep => spawn("rundll32.exe", &["powrprof.dll,SetSuspendState", "0,1,0"]),
             Lock => spawn("rundll32.exe", &["user32.dll,LockWorkStation"]),
-            Shutdown => spawn("shutdown", &["/s", "/t", "0"]),
-            Restart => spawn("shutdown", &["/r", "/t", "0"]),
             MinimizeWindow => self.chord(&[Key::Meta], &[Key::DownArrow]),
             MaximizeWindow => self.chord(&[Key::Meta], &[Key::UpArrow]),
             CloseWindow => self.chord(&[Key::Alt], &[Key::F4]),
@@ -229,10 +228,7 @@ impl ActionEngine {
             BrightnessUp => self.chord(&[], &[Key::F2]),
             BrightnessDown => self.chord(&[], &[Key::F1]),
             Sleep => spawn("pmset", &["sleepnow"]),
-            Lock => spawn("pmset", &["displaysleepnow"]),
-            // System Events needs no password, unlike `sudo shutdown`.
-            Shutdown => spawn("osascript", &["-e", "tell application \"System Events\" to shut down"]),
-            Restart => spawn("osascript", &["-e", "tell application \"System Events\" to restart"]),
+            Lock => self.chord(&[Key::Control, Key::Meta], &[Key::Unicode('q')]),
             MinimizeWindow => self.chord(&[Key::Meta], &[Key::Unicode('m')]),
             MaximizeWindow => self.chord(&[Key::Control, Key::Meta], &[Key::Unicode('f')]),
             CloseWindow => self.chord(&[Key::Meta], &[Key::Unicode('w')]),
@@ -250,8 +246,6 @@ impl ActionEngine {
         match command_type {
             Sleep => spawn("systemctl", &["suspend"]),
             Lock => spawn("xdg-screensaver", &["lock"]),
-            Shutdown => spawn("systemctl", &["poweroff"]),
-            Restart => spawn("systemctl", &["reboot"]),
             ClipboardCopy => self.chord(&[Key::Control], &[Key::Unicode('c')]),
             ClipboardPaste => self.chord(&[Key::Control], &[Key::Unicode('v')]),
             other => Err(format!("{:?} is not supported on Linux", other).into()),
@@ -265,13 +259,35 @@ fn spawn(program: &str, args: &[&str]) -> ActionResult {
     Ok(())
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn is_macos_app_bundle(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("app"))
+        && path.is_dir()
+}
+
 fn execute_launch_application(path: &str, args: &[String]) -> ActionResult {
     // Arguments may contain secrets, so only the count is logged.
     info!("Launching application: {} ({} args)", path, args.len());
-    if !std::path::Path::new(path).is_file() {
+    let target = std::path::Path::new(path);
+
+    #[cfg(target_os = "macos")]
+    if is_macos_app_bundle(target) {
+        let mut cmd = Command::new("open");
+        cmd.arg("-a").arg(target);
+        if !args.is_empty() {
+            cmd.arg("--args").args(args);
+        }
+        cmd.spawn()
+            .map_err(|e| format!("Failed to launch application '{}': {}", path, e))?;
+        return Ok(());
+    }
+
+    if !target.is_file() {
         return Err(format!("Application not found: {}", path).into());
     }
-    Command::new(path).args(args).spawn()
+    Command::new(target).args(args).spawn()
         .map_err(|e| format!("Failed to launch application '{}': {}", path, e))?;
     Ok(())
 }
@@ -595,8 +611,6 @@ mod tests {
             SystemCommandType::BrightnessDown,
             SystemCommandType::Sleep,
             SystemCommandType::Lock,
-            SystemCommandType::Shutdown,
-            SystemCommandType::Restart,
             SystemCommandType::MinimizeWindow,
             SystemCommandType::MaximizeWindow,
             SystemCommandType::CloseWindow,
@@ -611,13 +625,21 @@ mod tests {
             let json = serde_json::to_string(&action).unwrap();
             let deserialized: Action = serde_json::from_str(&json).unwrap();
             if let Action::SystemCommand { command_type } = deserialized {
-                assert_eq!(
-                    serde_json::to_string(&command_type).unwrap(),
-                    serde_json::to_string(&cmd).unwrap()
-                );
+                assert_eq!(command_type, cmd);
             } else {
                 panic!("Wrong action type for {:?}", cmd);
             }
+        }
+    }
+
+    #[test]
+    fn removed_system_commands_deserialize_as_unsupported() {
+        for legacy in ["Shutdown", "Restart", "FutureCommand"] {
+            let json = format!(r#"{{"SystemCommand":{{"command_type":"{}"}}}}"#, legacy);
+            let action: Action = serde_json::from_str(&json).unwrap();
+            assert!(matches!(action, Action::SystemCommand { command_type: SystemCommandType::Unsupported }));
+            let err = ActionEngine::default().execute_action(&action).unwrap_err();
+            assert!(err.to_string().contains("no longer supported"));
         }
     }
 
@@ -715,6 +737,42 @@ mod tests {
         let action = Action::KeyboardShortcut { keys: vec!["foo".to_string()], modifiers: vec![] };
         let error = ActionEngine::default().execute_action(&action).unwrap_err();
         assert!(error.to_string().contains("Unsupported key: foo"));
+    }
+
+    #[test]
+    fn macro_sleeps_before_step_not_after() {
+        let noop = Action::MultiStepMacro { steps: vec![] };
+        let fail_fast = Action::KeyboardShortcut { keys: vec!["__invalid__".to_string()], modifiers: vec![] };
+        let macro_action = Action::MultiStepMacro {
+            steps: vec![
+                MacroStep { action: Box::new(noop), delay_ms: 0 },
+                MacroStep { action: Box::new(fail_fast), delay_ms: 250 },
+            ],
+        };
+        let start = Instant::now();
+        let error = ActionEngine::default().execute_action(&macro_action).unwrap_err();
+        assert!(error.to_string().contains("Unsupported key"));
+        assert!(start.elapsed() >= Duration::from_millis(220));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_brightness_is_unsupported() {
+        for command_type in [SystemCommandType::BrightnessUp, SystemCommandType::BrightnessDown] {
+            let error = ActionEngine::default()
+                .execute_action(&Action::SystemCommand { command_type })
+                .unwrap_err();
+            assert!(error.to_string().contains("not supported on Windows"));
+        }
+    }
+
+    #[test]
+    fn detects_macos_app_bundle_directories() {
+        let dir = std::env::temp_dir().join(format!("midi-link-test-{}.app", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(is_macos_app_bundle(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!is_macos_app_bundle(&dir));
     }
 
     #[test]

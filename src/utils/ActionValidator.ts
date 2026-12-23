@@ -1,4 +1,4 @@
-import { MacroStep } from '../types';
+import { MacroStep, SystemCommandType } from '../types';
 
 /** Same schemes as `validate_url` in `src-tauri/src/actions.rs`. */
 const URL_PATTERN = /^\s*(https?:\/\/|mailto:).+/i;
@@ -10,6 +10,7 @@ export interface ValidatableFormData {
   appPath?: string;
   url?: string;
   text?: string;
+  systemCommand?: SystemCommandType;
   scriptContent?: string;
 }
 
@@ -59,6 +60,11 @@ export class ActionValidator {
           this.errors.text = 'Text to type is required';
         }
         break;
+      case 'SystemCommand':
+        if (formData.systemCommand === SystemCommandType.Unsupported) {
+          this.errors.systemCommand = 'This system command is no longer supported. Choose another.';
+        }
+        break;
       case 'ScriptExecution':
         if (!formData.scriptContent?.trim()) {
           this.errors.scriptContent = 'Script content is required';
@@ -95,6 +101,10 @@ export class ActionValidator {
       } else if ('KeyboardShortcut' in stepAction) {
         if (stepAction.KeyboardShortcut.keys.length === 0 && stepAction.KeyboardShortcut.modifiers.length === 0) {
           this.errors[`${stepPrefix}_keys`] = `Step ${index + 1}: At least one key or modifier is required`;
+        }
+      } else if ('SystemCommand' in stepAction) {
+        if (stepAction.SystemCommand.command_type === SystemCommandType.Unsupported) {
+          this.errors[`${stepPrefix}_systemCommand`] = `Step ${index + 1}: This system command is no longer supported`;
         }
       } else if ('ScriptExecution' in stepAction) {
         if (!stepAction.ScriptExecution.content.trim()) {

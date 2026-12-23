@@ -3,10 +3,17 @@ import { SystemCommandType } from '../../types';
 
 interface SystemCommandEditorProps {
   systemCommand: SystemCommandType;
+  errors?: Record<string, string>;
   onSystemCommandChange: (command: SystemCommandType) => void;
+  onErrorClear?: (field: string) => void;
 }
 
-const SystemCommandEditor: FC<SystemCommandEditorProps> = ({ systemCommand, onSystemCommandChange }) => {
+const SystemCommandEditor: FC<SystemCommandEditorProps> = ({
+  systemCommand,
+  errors,
+  onSystemCommandChange,
+  onErrorClear,
+}) => {
   const selectId = useId();
   return (
     <div className="space-y-1.5">
@@ -15,9 +22,18 @@ const SystemCommandEditor: FC<SystemCommandEditorProps> = ({ systemCommand, onSy
         <select
           id={selectId}
           value={systemCommand}
-          onChange={(e) => onSystemCommandChange(e.target.value as SystemCommandType)}
+          aria-invalid={errors?.systemCommand ? 'true' : 'false'}
+          onChange={(e) => {
+            onSystemCommandChange(e.target.value as SystemCommandType);
+            if (errors?.systemCommand) onErrorClear?.('systemCommand');
+          }}
           className="field-input"
         >
+          {systemCommand === SystemCommandType.Unsupported && (
+            <option value={SystemCommandType.Unsupported} disabled>
+              Unsupported command (select a replacement)
+            </option>
+          )}
           <optgroup label="Media Controls">
             <option value={SystemCommandType.VolumeUp}>Volume Up</option>
             <option value={SystemCommandType.VolumeDown}>Volume Down</option>
@@ -31,8 +47,6 @@ const SystemCommandEditor: FC<SystemCommandEditorProps> = ({ systemCommand, onSy
             <option value={SystemCommandType.BrightnessDown}>Brightness Down</option>
             <option value={SystemCommandType.Sleep}>Sleep</option>
             <option value={SystemCommandType.Lock}>Lock Screen</option>
-            <option value={SystemCommandType.Shutdown}>Shutdown</option>
-            <option value={SystemCommandType.Restart}>Restart</option>
           </optgroup>
           <optgroup label="Window Controls">
             <option value={SystemCommandType.MinimizeWindow}>Minimize Window</option>
@@ -51,6 +65,7 @@ const SystemCommandEditor: FC<SystemCommandEditorProps> = ({ systemCommand, onSy
           expand_more
         </span>
       </div>
+      {errors?.systemCommand && <p role="alert" className="text-xs text-bad">{errors.systemCommand}</p>}
     </div>
   );
 };

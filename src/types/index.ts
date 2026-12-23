@@ -63,8 +63,6 @@ export enum SystemCommandType {
   BrightnessDown = "BrightnessDown",
   Sleep = "Sleep",
   Lock = "Lock",
-  Shutdown = "Shutdown",
-  Restart = "Restart",
   MinimizeWindow = "MinimizeWindow",
   MaximizeWindow = "MaximizeWindow",
   CloseWindow = "CloseWindow",
@@ -73,6 +71,7 @@ export enum SystemCommandType {
   Screenshot = "Screenshot",
   ClipboardCopy = "ClipboardCopy",
   ClipboardPaste = "ClipboardPaste",
+  Unsupported = "Unsupported",
 }
 
 export interface Profile {

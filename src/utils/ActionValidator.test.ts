@@ -97,6 +97,20 @@ describe('ActionValidator', () => {
     });
   });
 
+  describe('SystemCommand', () => {
+    it('rejects unsupported legacy commands', () => {
+      const v = new ActionValidator();
+      const errors = v.validate('SystemCommand', { mappingName: 'test', systemCommand: SystemCommandType.Unsupported }, false, []);
+      expect(errors.systemCommand).toContain('no longer supported');
+    });
+
+    it('accepts supported commands', () => {
+      const v = new ActionValidator();
+      const errors = v.validate('SystemCommand', { mappingName: 'test', systemCommand: SystemCommandType.Lock }, false, []);
+      expect(errors.systemCommand).toBeUndefined();
+    });
+  });
+
   describe('ScriptExecution', () => {
     it('requires script content', () => {
       const v = new ActionValidator();
@@ -186,6 +200,13 @@ describe('ActionValidator', () => {
       const steps = [{ action: { SystemCommand: { command_type: SystemCommandType.VolumeUp } }, delay_ms: 0 }];
       const errors = v.validate('KeyboardShortcut', { mappingName: 'test', keys: ['a'], modifiers: [] }, true, steps);
       expect(Object.keys(errors).length).toBe(0);
+    });
+
+    it('rejects unsupported SystemCommand step', () => {
+      const v = new ActionValidator();
+      const steps = [{ action: { SystemCommand: { command_type: SystemCommandType.Unsupported } }, delay_ms: 0 }];
+      const errors = v.validate('KeyboardShortcut', { mappingName: 'test', keys: ['a'], modifiers: [] }, true, steps);
+      expect(errors.step0_systemCommand).toContain('no longer supported');
     });
   });
 

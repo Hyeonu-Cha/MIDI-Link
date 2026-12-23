@@ -101,7 +101,9 @@ const ActionFieldsRenderer: FC<ActionFieldsRendererProps> = ({
       return (
         <SystemCommandEditor
           systemCommand={formData.systemCommand}
+          errors={errors}
           onSystemCommandChange={(command) => onUpdateField('systemCommand', command)}
+          onErrorClear={onErrorClear}
         />
       );
 

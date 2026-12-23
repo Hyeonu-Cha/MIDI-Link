@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
 import { TriggerType } from '../types';
 import { midiApi, actionApi, profileApi } from './api';
-import { SystemCommandType } from '../types';
 
 vi.mocked(invoke);
 
@@ -31,11 +30,11 @@ describe('actionApi', () => {
     vi.mocked(invoke).mockReset();
   });
 
-  it('executeAction sends action payload', async () => {
-    vi.mocked(invoke).mockResolvedValue(undefined);
-    const action = { SystemCommand: { command_type: SystemCommandType.VolumeUp } };
-    await actionApi.executeAction(action);
-    expect(invoke).toHaveBeenCalledWith('execute_action', { action });
+  it('getCursorPosition calls correct command', async () => {
+    vi.mocked(invoke).mockResolvedValue([120, 340]);
+    const result = await actionApi.getCursorPosition();
+    expect(invoke).toHaveBeenCalledWith('get_cursor_position');
+    expect(result).toEqual([120, 340]);
   });
 });
 
