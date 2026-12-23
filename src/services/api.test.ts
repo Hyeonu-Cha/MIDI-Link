@@ -23,6 +23,12 @@ describe('midiApi', () => {
     expect(invoke).toHaveBeenCalledWith('get_midi_devices');
     expect(result).toEqual(['Device 1']);
   });
+
+  it('setMidiLearnMode sends enabled flag', async () => {
+    vi.mocked(invoke).mockResolvedValue(undefined);
+    await midiApi.setMidiLearnMode(true);
+    expect(invoke).toHaveBeenCalledWith('set_midi_learn_mode', { enabled: true });
+  });
 });
 
 describe('actionApi', () => {

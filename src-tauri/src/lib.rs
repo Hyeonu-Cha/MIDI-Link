@@ -4,6 +4,7 @@ mod profiles;
 mod app_detector;
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
 use tauri::{Manager, State, Emitter};
@@ -14,16 +15,23 @@ use app_detector::ActiveApp;
 use log::{error, info};
 
 type MidiHandlerState = Arc<Mutex<Option<MidiHandler>>>;
+type MidiLearnState = Arc<AtomicBool>;
 type ActionEngineState = Arc<ActionEngine>;
 type ProfileManagerState = Arc<Mutex<Option<ProfileManager>>>;
 
 /// Finds what the active profile maps to this MIDI event, if anything.
+/// Returns `None` while MIDI Learn mode is active so pressing a control only
+/// populates the UI without executing its mapped action.
 fn mapping_for_event(
     detector: &mut TriggerDetector,
     profile_manager: &Mutex<Option<ProfileManager>>,
+    learn_mode: &AtomicBool,
     event: &MidiEvent,
 ) -> Option<ActionMapping> {
     let key = detector.detect(event)?;
+    if learn_mode.load(Ordering::Relaxed) {
+        return None;
+    }
     let guard = profile_manager.lock().ok()?;
     guard.as_ref()?.get_active_profile()?.get_mapping(&key).cloned()
 }
@@ -94,7 +102,8 @@ fn spawn_midi_event_loop(
                 error!("Failed to emit MIDI event: {}", e);
             }
             let profile_manager = app_handle.state::<ProfileManagerState>();
-            if let Some(mapping) = mapping_for_event(&mut detector, &profile_manager, &event) {
+            let learn_mode = app_handle.state::<MidiLearnState>();
+            if let Some(mapping) = mapping_for_event(&mut detector, &profile_manager, &learn_mode, &event) {
                 dispatcher.dispatch(mapping);
             }
         }
@@ -151,6 +160,16 @@ async fn reconnect_midi(
 #[tauri::command]
 async fn stop_midi(midi_handler: State<'_, MidiHandlerState>) -> Result<(), String> {
     *midi_handler.lock().map_err(|e| e.to_string())? = None;
+    Ok(())
+}
+
+/// Suppresses mapped action execution while the UI is listening for a MIDI Learn control.
+#[tauri::command]
+async fn set_midi_learn_mode(
+    learn_mode: State<'_, MidiLearnState>,
+    enabled: bool,
+) -> Result<(), String> {
+    learn_mode.store(enabled, Ordering::Relaxed);
     Ok(())
 }
 
@@ -223,14 +242,7 @@ async fn add_mapping_to_profile(
     let mut manager_guard = profile_manager.lock().map_err(|e| e.to_string())?;
     
     if let Some(ref mut manager) = *manager_guard {
-        if let Some(profile) = manager.get_active_profile_mut() {
-            let profile_id = profile.id.clone();
-            profile.add_mapping(mapping);
-            manager.save_profile(&profile_id).map_err(|e| e.to_string())?;
-            Ok(())
-        } else {
-            Err("No active profile".to_string())
-        }
+        manager.save_mapping(mapping).map_err(|e| e.to_string())
     } else {
         Err("Profile manager not initialized".to_string())
     }
@@ -416,6 +428,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(MidiHandlerState::new(Mutex::new(None)))
+        .manage(MidiLearnState::new(AtomicBool::new(false)))
         .manage(ActionEngineState::default())
         .manage(ProfileManagerState::new(Mutex::new(None)))
         .setup(|app| {
@@ -436,6 +449,7 @@ pub fn run() {
             get_midi_devices,
             reconnect_midi,
             stop_midi,
+            set_midi_learn_mode,
             get_cursor_position,
             get_profile_load_errors,
             create_profile,
@@ -490,10 +504,16 @@ mod tests {
         }));
         profile.add_mapping(mapping(TriggerType::ControlChange, Action::TypeText { text: "cc".to_string() }));
         let manager = Mutex::new(Some(manager));
+        let learn_mode = AtomicBool::new(false);
         let mut detector = TriggerDetector::default();
         let mut action_for = |bytes: &[u8]| {
-            mapping_for_event(&mut detector, &manager, &parse_midi_message("dev", 0, bytes).unwrap())
-                .map(|mapping| mapping.action)
+            mapping_for_event(
+                &mut detector,
+                &manager,
+                &learn_mode,
+                &parse_midi_message("dev", 0, bytes).unwrap(),
+            )
+            .map(|mapping| mapping.action)
         };
 
         // Same number, different message type: the CC must not run the note's action
@@ -506,6 +526,25 @@ mod tests {
         let fired = std::fs::read_to_string(&output);
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(fired.unwrap().trim(), "fired");
+    }
+
+    #[test]
+    fn learn_mode_suppresses_mapped_actions() {
+        let dir = std::env::temp_dir().join(format!("midi-link-test-{}", uuid::Uuid::new_v4()));
+        let mut manager = ProfileManager::from_dir(dir.clone()).unwrap();
+        manager
+            .get_active_profile_mut()
+            .unwrap()
+            .add_mapping(mapping(TriggerType::Note, Action::TypeText { text: "hi".to_string() }));
+        let manager = Mutex::new(Some(manager));
+        let learn_mode = AtomicBool::new(true);
+        let mut detector = TriggerDetector::default();
+        let event = parse_midi_message("dev", 0, &[0x90, 60, 100]).unwrap();
+
+        assert!(mapping_for_event(&mut detector, &manager, &learn_mode, &event).is_none());
+        learn_mode.store(false, Ordering::Relaxed);
+        assert!(mapping_for_event(&mut detector, &manager, &learn_mode, &event).is_some());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

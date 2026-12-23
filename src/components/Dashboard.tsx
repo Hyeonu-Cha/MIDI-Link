@@ -347,6 +347,8 @@ const Dashboard: FC = () => {
           source={selectedSource}
           profile={activeProfile}
           editingMapping={editingMapping}
+          midiEnabled={midiEnabled}
+          subscribeMidi={subscribeMidi}
           onClose={closeActionEditor}
           onSave={async () => {
             await refreshProfiles();

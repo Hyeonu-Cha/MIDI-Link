@@ -1,13 +1,20 @@
-import { FC, useEffect, useRef } from 'react';
-import { Profile, Action, ActionMapping, SystemCommandType, MacroStep } from '../types';
-import { profileApi } from '../services/api';
+import { FC, useEffect, useRef, useState } from 'react';
+import { Profile, Action, ActionMapping, MidiEvent, SystemCommandType, TriggerType, MacroStep } from '../types';
+import { midiApi, profileApi } from '../services/api';
 import { useActionForm } from '../hooks/useActionForm';
 import { useModalFocus } from '../hooks/useModalFocus';
 import { ActionValidator } from '../utils/ActionValidator';
 import { splitArgs } from '../utils/args';
-import { MidiSource, mappingKey, sourceLabel } from '../utils/midi';
+import { MidiSource, eventToMidiSource, mappingKey, sourceLabel } from '../utils/midi';
 import KeyboardShortcutEditor from './ActionFields/KeyboardShortcutEditor';
 import ActionFieldsRenderer from './ActionFields/ActionFieldsRenderer';
+
+function generateMappingId(profileId: string, source: MidiSource): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `${profileId}_${mappingKey(source)}_${Date.now()}`;
+}
 
 /** Extract the type key and payload from a discriminated union Action. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -34,24 +41,88 @@ interface ActionEditorProps {
   source: MidiSource;
   profile: Profile | null;
   editingMapping?: ActionMapping | null;
+  midiEnabled?: boolean;
+  subscribeMidi?: (listener: (event: MidiEvent) => void) => () => void;
   onClose: () => void;
   onSave: () => void;
 }
 
-const ActionEditor: FC<ActionEditorProps> = ({ source, profile, editingMapping, onClose, onSave }) => {
+const ActionEditor: FC<ActionEditorProps> = ({
+  source,
+  profile,
+  editingMapping,
+  midiEnabled = false,
+  subscribeMidi,
+  onClose,
+  onSave,
+}) => {
   const { formState, updateField, setErrors, clearError } = useActionForm(editingMapping);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const [selectedChannel, setSelectedChannel] = useState(source.channel + 1);
+  const [selectedTrigger, setSelectedTrigger] = useState<TriggerType>(source.trigger);
+  const [selectedMidiValue, setSelectedMidiValue] = useState(source.number);
+  const [editingSource, setEditingSource] = useState(false);
+  const [isLearning, setIsLearning] = useState(false);
+  const [learnedSource, setLearnedSource] = useState('');
+  const [sourceError, setSourceError] = useState('');
 
   useModalFocus(true, dialogRef);
 
   useEffect(() => {
+    setSelectedChannel(source.channel + 1);
+    setSelectedTrigger(source.trigger);
+    setSelectedMidiValue(source.number);
+    setEditingSource(false);
+    setIsLearning(false);
+    setLearnedSource('');
+    setSourceError('');
+  }, [source.channel, source.trigger, source.number]);
+
+  useEffect(() => {
+    if (!editingSource || !isLearning || !subscribeMidi) return;
+    midiApi.setMidiLearnMode(true).catch(console.error);
+    const unsubscribe = subscribeMidi((event) => {
+      const captured = eventToMidiSource(event);
+      if (!captured) return;
+      setSelectedChannel(captured.channel + 1);
+      setSelectedTrigger(captured.trigger);
+      setSelectedMidiValue(captured.number);
+      setIsLearning(false);
+      const existing = profile?.mappings[mappingKey(captured)];
+      if (existing && existing.id !== editingMapping?.id) {
+        setLearnedSource('');
+        setSourceError(`${sourceLabel(captured)} is already used by "${existing.name}".`);
+      } else {
+        setSourceError('');
+        setLearnedSource(sourceLabel(captured));
+      }
+    });
+    return () => {
+      unsubscribe();
+      midiApi.setMidiLearnMode(false).catch(console.error);
+    };
+  }, [editingSource, isLearning, subscribeMidi, profile, editingMapping]);
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (isLearning) {
+          setIsLearning(false);
+        } else {
+          onClose();
+        }
+      }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  }, [onClose, isLearning]);
+
+  const inRange = (n: number, min: number, max: number) => Number.isInteger(n) && n >= min && n <= max;
+  const displaySource: MidiSource =
+    inRange(selectedChannel, 1, 16) && inRange(selectedMidiValue, 0, 127)
+      ? { channel: selectedChannel - 1, trigger: selectedTrigger, number: selectedMidiValue }
+      : source;
 
   const buildAction = (): Action => {
     const { actionType, keys, modifiers, appPath, appArgs, url, text,
@@ -77,23 +148,49 @@ const ActionEditor: FC<ActionEditorProps> = ({ source, profile, editingMapping, 
 
   const handleSave = async () => {
     if (!profile) return;
+
+    let nextSourceError = '';
+    if (!inRange(selectedChannel, 1, 16)) {
+      nextSourceError = 'Channel must be between 1 and 16.';
+    } else if (!inRange(selectedMidiValue, 0, 127)) {
+      nextSourceError = 'Value must be between 0 and 127.';
+    } else {
+      const candidate: MidiSource = {
+        channel: selectedChannel - 1,
+        trigger: selectedTrigger,
+        number: selectedMidiValue,
+      };
+      const existing = profile.mappings[mappingKey(candidate)];
+      if (existing && existing.id !== editingMapping?.id) {
+        nextSourceError = `${sourceLabel(candidate)} is already used by "${existing.name}".`;
+      }
+    }
+    setSourceError(nextSourceError);
+    if (nextSourceError) {
+      setEditingSource(true);
+    }
+
     const validator = new ActionValidator();
     const validationErrors = validator.validate(formState.actionType, formState, formState.isMultiAction, formState.macroSteps);
     setErrors(validationErrors);
-    if (validator.hasErrors()) return;
+    if (nextSourceError || validator.hasErrors()) return;
+
+    const targetSource: MidiSource = {
+      channel: selectedChannel - 1,
+      trigger: selectedTrigger,
+      number: selectedMidiValue,
+    };
 
     const mapping: ActionMapping = {
-      id: editingMapping ? editingMapping.id : `${profile.id}_${mappingKey(source)}`,
+      id: editingMapping ? editingMapping.id : generateMappingId(profile.id, targetSource),
       name: formState.mappingName,
-      midi_channel: source.channel,
-      midi_note_or_cc: source.number,
-      trigger_type: source.trigger,
+      midi_channel: targetSource.channel,
+      midi_note_or_cc: targetSource.number,
+      trigger_type: targetSource.trigger,
       action: buildAction(),
     };
 
     try {
-      // Replaces the existing mapping for the same MIDI source. If editing ever allows
-      // changing the source, that needs an atomic update command in the backend.
       await profileApi.addMappingToProfile(mapping);
       onSave();
     } catch {
@@ -149,9 +246,26 @@ const ActionEditor: FC<ActionEditorProps> = ({ source, profile, editingMapping, 
             <h2 id="action-editor-heading" className="text-lg font-medium text-ink tracking-tight">
               {editingMapping ? 'Edit mapping' : 'New mapping'}
             </h2>
-            <span className="measured text-xs text-cool bg-cool-soft border border-rule px-2 py-0.5 rounded-chip whitespace-nowrap">
-              {sourceLabel(source)}
+            <span data-testid="editor-source-badge" className="measured text-xs text-cool bg-cool-soft border border-rule px-2 py-0.5 rounded-chip whitespace-nowrap">
+              {sourceLabel(displaySource)}
             </span>
+            <button
+              data-testid="change-midi-source-btn"
+              type="button"
+              aria-expanded={editingSource}
+              onClick={() => {
+                if (editingSource) {
+                  setIsLearning(false);
+                  setEditingSource(false);
+                } else {
+                  setEditingSource(true);
+                  setLearnedSource('');
+                }
+              }}
+              className="h-6 px-2 rounded-control border border-rule-2 bg-paper-3 text-xs font-medium text-ink-2 hover:text-ink hover:border-muted transition-colors whitespace-nowrap"
+            >
+              {editingSource ? 'Done' : 'Change'}
+            </button>
           </div>
           <button
             data-testid="action-editor-close-btn"
@@ -170,6 +284,94 @@ const ActionEditor: FC<ActionEditorProps> = ({ source, profile, editingMapping, 
             data-testid="action-editor-modal-body"
             className="p-6 space-y-6 overflow-y-auto flex-1 min-h-0"
           >
+            {/* Inline MIDI Source editor */}
+            {editingSource && (
+              <div data-testid="editor-midi-source-panel" className="p-4 rounded-panel bg-paper-3 border border-rule space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-muted">MIDI source</span>
+                  <button
+                    data-testid="editor-midi-learn-btn"
+                    type="button"
+                    disabled={!midiEnabled || !subscribeMidi}
+                    aria-pressed={isLearning}
+                    title={midiEnabled ? 'Press a MIDI key, pad, button or knob to fill in these fields' : 'Connect a MIDI device to use Learn mode'}
+                    onClick={() => {
+                      setSourceError('');
+                      setLearnedSource('');
+                      setIsLearning((prev) => !prev);
+                    }}
+                    className={`h-8 px-3 inline-flex items-center gap-1.5 rounded-control border text-xs font-medium transition-colors whitespace-nowrap disabled:opacity-55 disabled:cursor-not-allowed ${
+                      isLearning
+                        ? 'bg-cool-soft border-cool text-cool'
+                        : 'bg-paper-2 border-rule-2 text-ink-2 hover:text-ink hover:border-muted'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-sm" aria-hidden="true">
+                      {isLearning ? 'sensors' : 'piano'}
+                    </span>
+                    <span>{isLearning ? 'Listening — press a MIDI control…' : 'Learn from MIDI'}</span>
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="space-y-1">
+                    <label htmlFor="editor-midi-channel" className="block text-xs text-muted">Channel (1–16)</label>
+                    <input
+                      id="editor-midi-channel"
+                      data-testid="editor-midi-channel-input"
+                      type="number"
+                      min="1"
+                      max="16"
+                      value={selectedChannel}
+                      onChange={(e) => { setSelectedChannel(Number(e.target.value)); setSourceError(''); setLearnedSource(''); }}
+                      className="field-input measured h-8 min-h-0 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="editor-midi-trigger" className="block text-xs text-muted">Message type</label>
+                    <div className="relative">
+                      <select
+                        id="editor-midi-trigger"
+                        data-testid="editor-midi-trigger-select"
+                        value={selectedTrigger}
+                        onChange={(e) => { setSelectedTrigger(e.target.value as TriggerType); setSourceError(''); setLearnedSource(''); }}
+                        className="field-input h-8 min-h-0 text-xs pr-7"
+                      >
+                        <option value={TriggerType.Note}>Note</option>
+                        <option value={TriggerType.ControlChange}>Control Change</option>
+                        <option value={TriggerType.ProgramChange}>Program Change</option>
+                      </select>
+                      <span className="material-symbols-outlined absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none text-muted text-sm" aria-hidden="true">
+                        expand_more
+                      </span>
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="editor-midi-value" className="block text-xs text-muted">Value (0–127)</label>
+                    <input
+                      id="editor-midi-value"
+                      data-testid="editor-midi-value-input"
+                      type="number"
+                      min="0"
+                      max="127"
+                      value={selectedMidiValue}
+                      onChange={(e) => { setSelectedMidiValue(Number(e.target.value)); setSourceError(''); setLearnedSource(''); }}
+                      className="field-input measured h-8 min-h-0 text-xs"
+                    />
+                  </div>
+                </div>
+                {learnedSource && (
+                  <p data-testid="editor-midi-learn-status" role="status" className="text-xs text-cool">
+                    Captured <span className="measured">{learnedSource}</span>.
+                  </p>
+                )}
+                {sourceError && (
+                  <p data-testid="editor-midi-source-error" role="alert" className="text-xs text-bad">
+                    {sourceError}
+                  </p>
+                )}
+              </div>
+            )}
+
             {/* Name + Type row */}
             <div data-testid="form-row" className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div data-testid="form-group-name" className="space-y-1.5">

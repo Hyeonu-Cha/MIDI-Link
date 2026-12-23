@@ -70,11 +70,19 @@ export function tauriMock() {
       return null;
     },
     add_mapping_to_profile: (a) => {
-      const m = a.mapping as { id: string; midi_channel: number; midi_note_or_cc: number; trigger_type: string };
+      const m = a.mapping as { id: string; name: string; midi_channel: number; midi_note_or_cc: number; trigger_type: string };
       if (store.activeProfileId) {
+        const mappings = store.profiles[store.activeProfileId].mappings as Record<string, { id: string; name: string }>;
         const type = { Note: 'note', ControlChange: 'cc', ProgramChange: 'pc' }[m.trigger_type];
         const key = `${m.midi_channel}:${type}:${m.midi_note_or_cc}`;
-        store.profiles[store.activeProfileId].mappings[key] = m;
+        const existing = mappings[key];
+        if (existing && existing.id !== m.id) {
+          throw `MIDI source is already used by "${existing.name}"`;
+        }
+        for (const [k, v] of Object.entries(mappings)) {
+          if (v.id === m.id) delete mappings[k];
+        }
+        mappings[key] = m;
       }
       return null;
     },
@@ -90,6 +98,7 @@ export function tauriMock() {
       return null;
     },
     stop_midi: () => null,
+    set_midi_learn_mode: () => null,
     get_cursor_position: () => [100, 200],
     get_profile_load_errors: () => [],
     check_profile_security: () => [],
