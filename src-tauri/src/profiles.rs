@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use log::error;
 use tauri::Manager;
 use crate::actions::ActionMapping;
@@ -65,6 +65,18 @@ impl Profile {
     pub fn get_mapping(&self, key: &str) -> Option<&ActionMapping> {
         self.mappings.get(key)
     }
+}
+
+/// Rejects empty IDs or anything that could escape the `profiles/` directory.
+fn is_safe_profile_id(profile_id: &str) -> bool {
+    if profile_id.is_empty() || profile_id.contains(['/', '\\', '\0']) {
+        return false;
+    }
+    let mut components = Path::new(profile_id).components();
+    matches!(
+        (components.next(), components.next()),
+        (Some(Component::Normal(_)), None)
+    )
 }
 
 /// Writes to a temporary file and renames it, so a crash cannot truncate `path`.
@@ -175,6 +187,9 @@ impl ProfileManager {
     }
 
     pub fn delete_profile(&mut self, profile_id: &str) -> Result<(), Box<dyn std::error::Error>> {
+        if !is_safe_profile_id(profile_id) || !self.profiles.contains_key(profile_id) {
+            return Err("Profile not found".into());
+        }
         let profile_path = self.get_profile_path(profile_id);
         if profile_path.exists() {
             fs::remove_file(profile_path)?;
@@ -193,6 +208,9 @@ impl ProfileManager {
     }
 
     pub fn save_profile(&self, profile_id: &str) -> Result<(), Box<dyn std::error::Error>> {
+        if !is_safe_profile_id(profile_id) {
+            return Err("Invalid profile id".into());
+        }
         if let Some(profile) = self.profiles.get(profile_id) {
             let profile_path = self.get_profile_path(profile_id);
             let json = serde_json::to_string_pretty(profile)?;
@@ -216,7 +234,14 @@ impl ProfileManager {
             if path.extension().and_then(|s| s.to_str()) == Some("json") {
                 let loaded = fs::read_to_string(&path)
                     .map_err(|e| e.to_string())
-                    .and_then(|json| Profile::from_json(&json).map_err(|e| e.to_string()));
+                    .and_then(|json| Profile::from_json(&json).map_err(|e| e.to_string()))
+                    .and_then(|profile| {
+                        if is_safe_profile_id(&profile.id) {
+                            Ok(profile)
+                        } else {
+                            Err(format!("Invalid profile id: {}", profile.id))
+                        }
+                    });
                 match loaded {
                     Ok(profile) => {
                         self.profiles.insert(profile.id.clone(), profile);
@@ -658,5 +683,17 @@ mod tests {
 
         let upgraded = Profile::from_json(&json).unwrap();
         assert!(upgraded.get_mapping("0:note:60").is_some());
+    }
+
+    #[test]
+    fn delete_profile_rejects_unknown_and_traversal_ids() {
+        let dir = TempDir::new();
+        let mut manager = dir.open();
+        let outside = dir.0.join("outside.json");
+        fs::write(&outside, "{}").unwrap();
+
+        assert!(manager.delete_profile("../outside").is_err());
+        assert!(manager.delete_profile("nonexistent-id").is_err());
+        assert!(outside.exists());
     }
 }

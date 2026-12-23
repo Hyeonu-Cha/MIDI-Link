@@ -62,11 +62,12 @@ System commands by platform:
 | Command | Windows | macOS | Linux |
 |---|:-:|:-:|:-:|
 | Volume up / down, mute, play/pause, next / previous track | ✓ | ✓ | ✓ |
-| Sleep, lock, shut down, restart | ✓ | ✓ | ✓ |
+| Sleep, lock | ✓ | ✓ | ✓ |
 | Copy, paste | ✓ | ✓ | ✓ |
-| Minimize, maximize, close window, switch desktop, task view, screenshot, brightness | ✓ | ✓ | |
+| Minimize, maximize, close window, switch desktop, task view, screenshot | ✓ | ✓ | |
+| Brightness | | ✓ | |
 
-Shut down and restart run immediately, without asking for confirmation. Scripts and launched apps run with your account's permissions.
+Scripts and launched apps run with your account's permissions.
 
 Profiles are saved as JSON files in the `profiles` folder of the app's data directory:
 

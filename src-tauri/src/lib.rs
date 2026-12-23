@@ -155,19 +155,6 @@ async fn stop_midi(midi_handler: State<'_, MidiHandlerState>) -> Result<(), Stri
 }
 
 #[tauri::command]
-async fn execute_action(
-    action_engine: State<'_, ActionEngineState>,
-    action: Action,
-) -> Result<(), String> {
-    let engine = action_engine.inner().clone();
-    tokio::task::spawn_blocking(move || {
-        engine.execute_action(&action).map_err(|e| e.to_string())
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-#[tauri::command]
 async fn get_cursor_position(
     action_engine: State<'_, ActionEngineState>,
 ) -> Result<(i32, i32), String> {
@@ -449,7 +436,6 @@ pub fn run() {
             get_midi_devices,
             reconnect_midi,
             stop_midi,
-            execute_action,
             get_cursor_position,
             get_profile_load_errors,
             create_profile,

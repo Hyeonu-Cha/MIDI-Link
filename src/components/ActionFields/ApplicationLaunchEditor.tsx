@@ -10,6 +10,32 @@ interface ApplicationLaunchEditorProps {
   onErrorClear: (field: string) => void;
 }
 
+function getAppPickerConfig(): { filters: { name: string; extensions: string[] }[]; placeholder: string } {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  if (/Mac/i.test(ua)) {
+    return {
+      filters: [
+        { name: 'Applications', extensions: ['app'] },
+        { name: 'All Files', extensions: ['*'] },
+      ],
+      placeholder: '/Applications/App.app',
+    };
+  }
+  if (/Linux/i.test(ua)) {
+    return {
+      filters: [{ name: 'All Files', extensions: ['*'] }],
+      placeholder: '/usr/bin/app',
+    };
+  }
+  return {
+    filters: [
+      { name: 'Applications', extensions: ['exe', 'bat', 'cmd'] },
+      { name: 'All Files', extensions: ['*'] },
+    ],
+    placeholder: 'C:\\Program Files\\App\\app.exe',
+  };
+}
+
 const ApplicationLaunchEditor: React.FC<ApplicationLaunchEditorProps> = ({
   appPath,
   appArgs,
@@ -20,14 +46,12 @@ const ApplicationLaunchEditor: React.FC<ApplicationLaunchEditorProps> = ({
 }) => {
   const pathId = useId();
   const argsId = useId();
+  const pickerConfig = getAppPickerConfig();
 
   const handleBrowse = async () => {
     const selected = await open({
       multiple: false,
-      filters: [
-        { name: 'Applications', extensions: ['exe', 'bat', 'cmd', 'msi'] },
-        { name: 'All Files', extensions: ['*'] },
-      ],
+      filters: pickerConfig.filters,
     });
     if (selected) {
       onAppPathChange(selected as string);
@@ -46,7 +70,7 @@ const ApplicationLaunchEditor: React.FC<ApplicationLaunchEditorProps> = ({
             value={appPath}
             aria-invalid={errors.appPath ? 'true' : 'false'}
             onChange={(e) => { onAppPathChange(e.target.value); if (errors.appPath) onErrorClear('appPath'); }}
-            placeholder="C:\Program Files\App\app.exe"
+            placeholder={pickerConfig.placeholder}
             className="field-input measured flex-1 min-w-0"
           />
           <button
