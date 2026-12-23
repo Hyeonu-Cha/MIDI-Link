@@ -1,7 +1,7 @@
 import { FC, useEffect, useState, useRef, useCallback } from 'react';
-import { Profile, MidiEvent, MidiMessageType, TriggerType, ActionMapping } from '../types';
+import { Profile, MidiEvent, ActionMapping } from '../types';
 import { midiApi, profileApi } from '../services/api';
-import { MidiSource, mappingKey } from '../utils/midi';
+import { MidiSource, eventToMidiSource, mappingKey } from '../utils/midi';
 import { listen } from '@tauri-apps/api/event';
 import { getVersion } from '@tauri-apps/api/app';
 import MidiMonitor from './MidiMonitor';
@@ -11,17 +11,8 @@ import ActionEditor from './ActionEditor';
 import ToastContainer, { useToast } from './Toast';
 
 function eventToSourceKey(event: MidiEvent): string | null {
-  switch (event.message_type) {
-    case MidiMessageType.NoteOn:
-      return mappingKey({ channel: event.channel, trigger: TriggerType.Note, number: event.data1 });
-    case MidiMessageType.ControlChange:
-      if (event.data2 < 64) return null;
-      return mappingKey({ channel: event.channel, trigger: TriggerType.ControlChange, number: event.data1 });
-    case MidiMessageType.ProgramChange:
-      return mappingKey({ channel: event.channel, trigger: TriggerType.ProgramChange, number: event.data1 });
-    default:
-      return null;
-  }
+  const source = eventToMidiSource(event);
+  return source ? mappingKey(source) : null;
 }
 
 const Dashboard: FC = () => {
@@ -43,6 +34,12 @@ const Dashboard: FC = () => {
   const pendingMidiRef = useRef<MidiEvent | null>(null);
   const midiRafRef = useRef<number | null>(null);
   const activeKeyTimersRef = useRef(new Map<string, number>());
+  const midiListenersRef = useRef(new Set<(event: MidiEvent) => void>());
+
+  const subscribeMidi = useCallback((listener: (event: MidiEvent) => void) => {
+    midiListenersRef.current.add(listener);
+    return () => { midiListenersRef.current.delete(listener); };
+  }, []);
 
   const highlightSource = useCallback((event: MidiEvent) => {
     const key = eventToSourceKey(event);
@@ -79,6 +76,7 @@ const Dashboard: FC = () => {
     const timers = activeKeyTimersRef.current;
     const unlisten = listen<MidiEvent>('midi-event', (event) => {
       // Not throttled: the throttle drops events, which would skip notes in a chord.
+      midiListenersRef.current.forEach((listener) => listener(event.payload));
       highlightSource(event.payload);
       throttledSetMidiEvent(event.payload);
     });
@@ -331,6 +329,8 @@ const Dashboard: FC = () => {
             <MappingGrid
               profile={activeProfile}
               activeSourceKeys={activeSourceKeys}
+              midiEnabled={midiEnabled}
+              subscribeMidi={subscribeMidi}
               onCreateMapping={setSelectedSource}
               onEditMapping={handleEditMapping}
               onDeleteMapping={handleDeleteMapping}
